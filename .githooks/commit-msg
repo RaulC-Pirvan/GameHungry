@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Rejects commits that don't follow: <type>: KAN-<nr> <description>
+msg=$(head -n1 "$1")
+
+# Let git's own merge/revert/fixup messages through
+if [[ "$msg" =~ ^(Merge|Revert|fixup!|squash!) ]]; then
+  exit 0
+fi
+
+pattern='^(feat|fix|docs|chore|infra|refactor|test|ci)(\(.+\))?!?: KAN-[0-9]+ .+'
+if [[ ! "$msg" =~ $pattern ]]; then
+  echo "  Invalid commit message: \"$msg\""
+  echo "  Expected: <type>: KAN-<nr> <description>"
+  echo "  Example:  feat: KAN-44 add /healthz endpoint"
+  echo "  Types:    feat fix docs chore infra refactor test ci"
+  exit 1
+fi

@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
@@ -63,8 +67,43 @@ func serve(args []string) error {
 		fmt.Fprintln(w, "ok")
 	})
 
-	slog.Info("listening", "addr", *addr)
-	return http.ListenAndServe(*addr, logRequests(mux))
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           logRequests(mux),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	// Context care se anulează la Ctrl+C (SIGINT) sau docker stop (SIGTERM).
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Pornim serverul în fundal. Dacă moare singur, aflăm prin errCh.
+	errCh := make(chan error, 1)
+	go func() {
+		slog.Info("listening", "addr", *addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	// Așteptăm: fie vine un semnal, fie serverul crapă.
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		slog.Info("shutdown signal received, draining connections")
+	}
+
+	// Le dăm request-urilor în curs maximum 10 secunde să termine.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("graceful shutdown failed: %w", err)
+	}
+	slog.Info("server stopped cleanly")
+	return nil
 }
 
 func generate(args []string) error {

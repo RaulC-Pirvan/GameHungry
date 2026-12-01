@@ -14,15 +14,19 @@ import (
 )
 
 func main() {
+	// JSON logs to stdout, so Docker/Loki can collect them.
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	}))
 	slog.SetDefault(logger)
+
+	// No subcommand given: show usage, exit 2 (usage error).
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)
 	}
 
+	// Dispatch to the subcommand; os.Args[2:] are its flags.
 	var err error
 	switch os.Args[1] {
 	case "serve":
@@ -38,12 +42,14 @@ func main() {
 		os.Exit(2)
 	}
 
+	// Runtime failure: exit 1.
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
 }
 
+// usage prints help to stderr.
 func usage() {
 	fmt.Fprintln(os.Stderr, `Usage: blog <command> [flags]
 
@@ -54,40 +60,49 @@ Commands:
 Run "blog <command> -h" for command flags.`)
 }
 
-func serve(args []string) error {
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	addr := fs.String("addr", ":8080", "address to listen on")
-	fs.Parse(args)
-
+// newMux registers all routes; kept separate from serve() so tests can use it.
+func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
+	// "/{$}" matches exactly "/", not every path.
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "GameHungry is alive")
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ok")
 	})
+	return mux
+}
+
+// serve runs the HTTP server until SIGINT/SIGTERM, then shuts down gracefully.
+func serve(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	addr := fs.String("addr", ":8080", "address to listen on")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           logRequests(mux),
-		ReadHeaderTimeout: 5 * time.Second,
+		Handler:           logRequests(newMux()),
+		ReadHeaderTimeout: 5 * time.Second, // guards against slow-header (Slowloris) clients
 	}
 
-	// Context care se anulează la Ctrl+C (SIGINT) sau docker stop (SIGTERM).
+	// Cancelled on Ctrl+C (SIGINT) or docker stop (SIGTERM).
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Pornim serverul în fundal. Dacă moare singur, aflăm prin errCh.
+	// Run the server in the background; errCh reports if it dies on its own.
 	errCh := make(chan error, 1)
 	go func() {
 		slog.Info("listening", "addr", *addr)
+		// ErrServerClosed is the normal result of Shutdown, not a failure.
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)
 	}()
 
-	// Așteptăm: fie vine un semnal, fie serverul crapă.
+	// Wait for either a server error or a shutdown signal.
 	select {
 	case err := <-errCh:
 		return err
@@ -95,7 +110,7 @@ func serve(args []string) error {
 		slog.Info("shutdown signal received, draining connections")
 	}
 
-	// Le dăm request-urilor în curs maximum 10 secunde să termine.
+	// Give in-flight requests up to 10s to finish (docker stop waits 10s).
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -106,6 +121,7 @@ func serve(args []string) error {
 	return nil
 }
 
+// generate will build the static site into --out (stub for now).
 func generate(args []string) error {
 	fs := flag.NewFlagSet("generate", flag.ExitOnError)
 	out := fs.String("out", "dist", "output directory")
@@ -115,20 +131,23 @@ func generate(args []string) error {
 	return nil
 }
 
+// statusRecorder wraps ResponseWriter to remember the status code.
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
 }
 
+// WriteHeader records the code, then passes it through.
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// logRequests is middleware that logs method, path, status and duration.
 func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK} // 200 if handler never calls WriteHeader
 
 		next.ServeHTTP(rec, r)
 

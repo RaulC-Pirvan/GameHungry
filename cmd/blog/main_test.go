@@ -88,7 +88,7 @@ func TestRoutes(t *testing.T) {
 	}
 }
 
-// TestReviewPage checks the placeholder renders with its verdict box.
+// TestReviewPage checks the placeholder renders with its verdict box and the about box.
 func TestReviewPage(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/reviews/battlefield-3-campaign/", nil)
 	rec := httptest.NewRecorder()
@@ -101,6 +101,8 @@ func TestReviewPage(t *testing.T) {
 		`<span class="verdict-number">6.5</span>`,
 		`<span class="verdict-label">Okay</span>`,
 		`<ul class="pros">`,
+		`class="about-box"`,
+		`rel="me noopener">GitHub</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("review page does not contain %q", want)

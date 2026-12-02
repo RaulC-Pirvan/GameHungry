@@ -63,4 +63,20 @@
   </section>
 </article>
 {{end}}
+
+{{with .About}}
+<!-- Author box from content/about.md, shown under every review. -->
+<aside class="about-box" aria-label="About the author">
+  {{if .Avatar}}<img class="about-avatar" src="{{.Avatar}}" alt="">{{end}}
+  <div>
+    <h2 class="about-heading">About the author</h2>
+    <div class="about-text">{{.HTML}}</div>
+    {{if .Links}}
+    <p class="about-links">
+      {{range $i, $l := .Links}}{{if $i}} · {{end}}<a href="{{$l.URL}}" rel="me noopener">{{$l.Name}}</a>{{end}}
+    </p>
+    {{end}}
+  </div>
+</aside>
+{{end}}
 {{end}}

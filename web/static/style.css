@@ -316,3 +316,90 @@ a:hover {
   border: 1px solid var(--line);
   text-align: left;
 }
+
+/* ---------- Verdict box: inverted colors (black on light theme, white on dark) ---------- */
+.verdict {
+  display: grid;
+  grid-template-columns: 140px 1fr; /* score column, text column */
+  gap: 24px;
+  margin: 48px 0;
+  padding: 24px;
+  background: var(--inverse-bg);
+  color: var(--inverse-fg);
+}
+
+/* Square with the big number and the label under it. */
+.verdict-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1; /* always a square */
+  border: 3px solid var(--inverse-fg);
+}
+
+.verdict-number {
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.verdict-label {
+  margin-top: 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.verdict-heading,
+.verdict-list-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  opacity: 0.7; /* softer than the text, works in both themes */
+}
+
+.verdict-summary {
+  margin: 0 0 16px;
+}
+
+.verdict-lists {
+  display: grid;
+  grid-template-columns: 1fr 1fr; /* pros | cons */
+  gap: 16px;
+}
+
+.pros,
+.cons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+/* Symbols instead of green/red: the site is monochrome. */
+.pros li::before {
+  content: "+ ";
+  font-weight: 700;
+}
+
+.cons li::before {
+  content: "− ";
+  font-weight: 700;
+}
+
+/* Narrow screens: score on top, pros and cons stacked (fine-tuned in 4.10). */
+@media (max-width: 600px) {
+  .verdict {
+    grid-template-columns: 1fr;
+  }
+  .verdict-score {
+    width: 140px;
+    margin: 0 auto;
+  }
+  .verdict-lists {
+    grid-template-columns: 1fr;
+  }
+}

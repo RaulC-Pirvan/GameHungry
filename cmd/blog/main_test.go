@@ -66,6 +66,8 @@ func TestRoutes(t *testing.T) {
 		{"healthz", http.MethodGet, "/healthz", http.StatusOK},
 		{"stylesheet", http.MethodGet, "/static/style.css", http.StatusOK},
 		{"font", http.MethodGet, "/static/fonts/JetBrainsMono-Regular.woff2", http.StatusOK},
+		{"review page", http.MethodGet, "/reviews/battlefield-3-campaign/", http.StatusOK},
+		{"unknown review", http.MethodGet, "/reviews/nu-exista/", http.StatusNotFound},
 		{"unknown path", http.MethodGet, "/nu-exista", http.StatusNotFound},
 		{"wrong method", http.MethodPost, "/healthz", http.StatusMethodNotAllowed},
 	}

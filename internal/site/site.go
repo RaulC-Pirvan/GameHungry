@@ -16,7 +16,7 @@ import (
 )
 
 // pageNames lists every page template; each is parsed together with base.html.
-var pageNames = []string{"home"}
+var pageNames = []string{"home", "review"}
 
 // Page is the data every template receives.
 type Page struct {

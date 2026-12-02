@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/RaulC-Pirvan/GameHungry/internal/content"
 )
 
 func main() {
@@ -121,13 +124,26 @@ func serve(args []string) error {
 	return nil
 }
 
-// generate will build the static site into --out (stub for now).
+// generate validates all content and (in phase 5) builds the static site into --out.
 func generate(args []string) error {
 	fs := flag.NewFlagSet("generate", flag.ExitOnError)
 	out := fs.String("out", "dist", "output directory")
-	fs.Parse(args)
+	contentDir := fs.String("content", "content", "content directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
 
-	fmt.Printf("generate: not implemented yet (would write to %s)\n", *out)
+	// Any invalid file aborts the build before anything is written.
+	reviews, err := content.LoadReviews(filepath.Join(*contentDir, "reviews"))
+	if err != nil {
+		return fmt.Errorf("invalid content:\n%w", err)
+	}
+	about, err := content.LoadAbout(filepath.Join(*contentDir, "about.md"))
+	if err != nil {
+		return fmt.Errorf("invalid content:\n%w", err)
+	}
+
+	slog.Info("content ok", "reviews", len(reviews), "about_links", len(about.Links), "out", *out)
 	return nil
 }
 

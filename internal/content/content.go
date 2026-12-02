@@ -108,7 +108,7 @@ func LoadReview(path string) (Review, error) {
 	return r, nil
 }
 
-// LoadAbout reads the about box from disk.
+// LoadAbout reads and validates the about box from disk.
 func LoadAbout(path string) (About, error) {
 	var a About
 	data, err := os.ReadFile(path)
@@ -124,9 +124,14 @@ func LoadAbout(path string) (About, error) {
 	}
 	a.Body = string(body)
 
-	// NEW: render the Markdown body to HTML.
+	// Render the Markdown body to HTML.
 	if a.HTML, err = renderMarkdown(a.Body); err != nil {
 		return a, fmt.Errorf("%s: markdown: %w", filepath.Base(path), err)
+	}
+
+	// NEW: validate links.
+	if err := a.Validate(); err != nil {
+		return a, fmt.Errorf("%s: %s", filepath.Base(path), strings.ReplaceAll(err.Error(), "\n", "; "))
 	}
 	return a, nil
 }

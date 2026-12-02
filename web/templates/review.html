@@ -32,7 +32,35 @@
     {{.HTML}}
   </div>
 
-  <!-- 4.6: verdict box goes here. -->
+  <!-- Verdict box: inverted colors, the one "loud" element on the page. -->
+  <section class="verdict" aria-label="Verdict">
+    <div class="verdict-score">
+      <span class="verdict-number">{{.ScoreText}}</span>
+      <span class="verdict-label">{{.ScoreLabel}}</span>
+    </div>
+
+    <div class="verdict-text">
+      <h2 class="verdict-heading">Verdict</h2>
+      <p class="verdict-summary">{{.Verdict}}</p>
+
+      {{if or .Pros .Cons}}
+      <div class="verdict-lists">
+        {{if .Pros}}
+        <div>
+          <h3 class="verdict-list-title">Pros</h3>
+          <ul class="pros">{{range .Pros}}<li>{{.}}</li>{{end}}</ul>
+        </div>
+        {{end}}
+        {{if .Cons}}
+        <div>
+          <h3 class="verdict-list-title">Cons</h3>
+          <ul class="cons">{{range .Cons}}<li>{{.}}</li>{{end}}</ul>
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+  </section>
 </article>
 {{end}}
 {{end}}

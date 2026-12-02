@@ -70,6 +70,11 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 	reviewsDir := filepath.Join(contentDir, "reviews")
 	aboutPath := filepath.Join(contentDir, "about.md")
 
+	// Styled 404 page, with the real 404 status.
+	notFound := func(w http.ResponseWriter) {
+		s.ServeStatus(w, http.StatusNotFound, "404", site.Page{Title: "Not found"})
+	}
+
 	// CSS, fonts and JS from the embedded web/static folder.
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(site.Static())))
 
@@ -107,11 +112,17 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 				return
 			}
 		}
-		http.NotFound(w, r) // styled 404 page comes in 4.9
+		notFound(w)
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ok")
+	})
+
+	// Catch-all: any GET no other route matched. The most specific pattern always wins,
+	// so this only gets the leftovers. "GET" keeps 405 working for wrong methods.
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		notFound(w)
 	})
 	return mux
 }

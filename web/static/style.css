@@ -404,6 +404,71 @@ a:hover {
   }
 }
 
+/* ---------- Responsive (4.10) ---------- */
+
+/* Stop iOS from enlarging text when the phone is rotated. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Long URLs or words wrap instead of pushing the page sideways. */
+.review-body,
+.about-text,
+.verdict-summary {
+  overflow-wrap: anywhere;
+}
+
+/* Wide tables scroll inside themselves, not the whole page. */
+.review-body table {
+  display: block;
+  overflow-x: auto;
+}
+
+@media (max-width: 600px) {
+  .site-header {
+    padding-top: 16px;
+    padding-bottom: 16px;
+  }
+
+  .site-main {
+    padding-top: 24px;
+  }
+
+  .review-title {
+    font-size: 24px; /* 30px wraps into too many lines on a phone */
+  }
+
+  .review-subtitle {
+    font-size: 16px;
+  }
+
+  /* Bigger tap target for the theme button. */
+  .theme-toggle {
+    padding: 6px 12px;
+  }
+
+  /* Avatar above the text instead of squeezed beside it. */
+  .about-box {
+    flex-direction: column;
+  }
+
+  .not-found-code {
+    font-size: 72px;
+  }
+}
+
+/* Very narrow phones (320px): tighten the header so logo and nav never collide. */
+@media (max-width: 360px) {
+  .logo {
+    font-size: 18px;
+  }
+
+  .site-nav {
+    gap: 8px;
+  }
+}
+
 /* ---------- About box (under every review) ---------- */
 .about-box {
   display: flex;

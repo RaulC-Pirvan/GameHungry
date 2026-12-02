@@ -1,4 +1,4 @@
-/* JetBrains Mono, self-hosted (SIL OFL, see fonts/OFL.txt). */
+/* ---------- Font: JetBrains Mono, self-hosted (SIL OFL, see fonts/OFL.txt) ---------- */
 @font-face {
   font-family: "JetBrains Mono";
   src: url("/static/fonts/JetBrainsMono-Regular.woff2") format("woff2");
@@ -23,11 +23,68 @@
   font-display: swap;
 }
 
-/* Fallbacks are other monospace fonts, so the layout barely shifts while loading. */
+/* ---------- Palette: light (default) ---------- */
 :root {
   --font: "JetBrains Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+
+  --bg: #ffffff;        /* page background */
+  --fg: #111111;        /* main text */
+  --muted: #595959;     /* dates, platforms, captions (7:1 contrast on white) */
+  --line: #d4d4d4;      /* borders and separators */
+  --surface: #f3f3f3;   /* subtle blocks: quotes, code, about box */
+  --inverse-bg: var(--fg); /* verdict box: inverted colors */
+  --inverse-fg: var(--bg);
+
+  color-scheme: light;  /* native scrollbars and form controls follow the theme */
+}
+
+/* ---------- Palette: dark (opt-in via the toggle) ---------- */
+:root[data-theme="dark"] {
+  --bg: #0d0d0d;
+  --fg: #ececec;
+  --muted: #a3a3a3;
+  --line: #2f2f2f;
+  --surface: #181818;
+  --inverse-bg: var(--fg);
+  --inverse-fg: var(--bg);
+
+  color-scheme: dark;
+}
+
+/* ---------- Base ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box; /* width includes padding and border */
 }
 
 body {
-  font-family: var(--font);
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.7 var(--font);
+}
+
+a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px; /* keeps the underline off the letters */
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* ---------- Theme toggle button ---------- */
+.theme-toggle {
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  font: inherit;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  border-color: var(--fg);
 }

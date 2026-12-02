@@ -1,0 +1,30 @@
+{{define "base"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .Title}}{{.Title}} · {{end}}GameHungry</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <!-- Apply the saved theme before first paint, so dark mode never flashes white. -->
+  <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
+  <script src="/static/theme.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="/"><span class="logo-game">Game</span><span class="logo-hungry">Hungry</span></a>
+    <nav class="site-nav">
+      <a href="/">reviews</a>
+      <button class="theme-toggle" type="button">dark</button>
+    </nav>
+  </header>
+
+  <main class="site-main">
+    {{template "content" .}}
+  </main>
+
+  <footer class="site-footer">
+    <p>© {{.Year}} GameHungry · written versions of my YouTube reviews · built from scratch</p>
+  </footer>
+</body>
+</html>
+{{end}}

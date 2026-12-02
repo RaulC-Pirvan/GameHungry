@@ -34,6 +34,7 @@
   --surface: #f3f3f3;   /* subtle blocks: quotes, code, about box */
   --inverse-bg: var(--fg); /* verdict box: inverted colors */
   --inverse-fg: var(--bg);
+  --accent: #c8102e;    /* NEW: the only color on the site, the "Hungry" red */
 
   color-scheme: light;  /* native scrollbars and form controls follow the theme */
 }
@@ -47,6 +48,7 @@
   --surface: #181818;
   --inverse-bg: var(--fg);
   --inverse-fg: var(--bg);
+  --accent: #ff4d5e;    /* NEW: lighter red, readable on black */
 
   color-scheme: dark;
 }
@@ -73,6 +75,84 @@ a {
 
 a:hover {
   text-decoration-thickness: 2px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---------- Layout (NEW) ---------- */
+/* One centered column; 16px side gutter on small screens. */
+.site-header,
+.site-main,
+.site-footer {
+  max-width: 760px;
+  margin: 0 auto;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.site-header {
+  display: flex;
+  justify-content: space-between; /* logo left, nav right */
+  align-items: center;
+  padding-top: 24px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.site-main {
+  padding-top: 32px;
+  padding-bottom: 48px;
+  min-height: 60vh; /* keeps the footer down on short pages */
+}
+
+.site-footer {
+  padding-top: 24px;
+  padding-bottom: 32px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+/* ---------- Logo (NEW) ---------- */
+.logo {
+  font-size: 22px;
+  font-weight: 700;
+  text-decoration: none;
+  letter-spacing: -0.5px;
+}
+
+.logo-game {
+  color: var(--fg); /* black on light, white on dark */
+}
+
+.logo-hungry {
+  color: var(--accent);
+}
+
+/* ---------- Navigation (NEW) ---------- */
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.site-nav a {
+  text-decoration: none;
+}
+
+.site-nav a:hover {
+  text-decoration: underline;
+}
+
+.page-title {
+  font-size: 20px;
+  margin: 0 0 16px;
 }
 
 /* ---------- Theme toggle button ---------- */

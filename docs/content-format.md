@@ -60,3 +60,13 @@ A YAML frontmatter block between `---` lines, followed by the review body in Mar
 - Only `status: published` reviews appear on the public site.
 - Drafts are visible in the local preview.
 - An invalid file fails the build with a clear error naming the file.
+
+## About box
+
+`content/about.md` feeds the short author box shown under every review.
+
+| Field    | Type                  | Required | Rules                                  |
+|----------|-----------------------|----------|----------------------------------------|
+| `avatar` | string                | no       | path to image                          |
+| `links`  | list of `{name, url}` | no       | `url` must be absolute (`https://...`) |
+| body     | Markdown              | yes      | 2–4 sentences, shown in the box        |

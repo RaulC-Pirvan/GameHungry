@@ -65,15 +65,22 @@ Run "blog <command> -h" for command flags.`)
 }
 
 // newMux registers all routes; kept separate from serve() so tests can use it.
-func newMux(s *site.Site) *http.ServeMux {
+func newMux(s *site.Site, contentDir string) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	// CSS, fonts and JS from the embedded web/static folder.
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(site.Static())))
 
-	// "/{$}" matches exactly "/", not every path.
+	// Home: all reviews, newest first. Content is re-read on every request,
+	// so edits show up on refresh. Drafts are included (this is the preview).
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		s.ServePage(w, "home", site.Page{})
+		reviews, err := content.LoadReviews(filepath.Join(contentDir, "reviews"))
+		if err != nil {
+			slog.Error("load reviews", "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError) // local preview: show the reason
+			return
+		}
+		s.ServePage(w, "home", site.Page{Data: reviews})
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +93,7 @@ func newMux(s *site.Site) *http.ServeMux {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", ":8080", "address to listen on")
+	contentDir := fs.String("content", "content", "content directory")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -98,7 +106,7 @@ func serve(args []string) error {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           logRequests(newMux(s)),
+		Handler:           logRequests(newMux(s, *contentDir)),
 		ReadHeaderTimeout: 5 * time.Second, // guards against slow-header (Slowloris) clients
 	}
 
@@ -109,7 +117,7 @@ func serve(args []string) error {
 	// Run the server in the background; errCh reports if it dies on its own.
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("listening", "addr", *addr)
+		slog.Info("listening", "addr", *addr, "content", *contentDir)
 		// ErrServerClosed is the normal result of Shutdown, not a failure.
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err

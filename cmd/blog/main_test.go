@@ -9,14 +9,14 @@ import (
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
 
-// testMux builds the real router with the real embedded templates.
+// testMux builds the real router with the real templates and the real content folder.
 func testMux(t *testing.T) *http.ServeMux {
 	t.Helper()
 	s, err := site.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newMux(s)
+	return newMux(s, "../../content")
 }
 
 // TestHealthz checks /healthz returns 200 and "ok".
@@ -35,18 +35,22 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
-// TestHomePage checks the layout renders with the logo.
+// TestHomePage checks the layout renders with the logo and the review list.
 func TestHomePage(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
 
 	testMux(t).ServeHTTP(rec, req)
 
+	body := rec.Body.String()
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("content-type = %q, want text/html", ct)
 	}
-	if !strings.Contains(rec.Body.String(), `class="logo-hungry">Hungry`) {
+	if !strings.Contains(body, `class="logo-hungry">Hungry`) {
 		t.Errorf("home page does not contain the logo")
+	}
+	if !strings.Contains(body, `href="/reviews/battlefield-3-campaign/"`) {
+		t.Errorf("home page does not link to the placeholder review")
 	}
 }
 

@@ -168,3 +168,56 @@ a:hover {
 .theme-toggle:hover {
   border-color: var(--fg);
 }
+
+/* ---------- Review list (home page) ---------- */
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.review-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Square score badge; the verdict box on the review page uses the same idea, larger. */
+.score-chip {
+  flex: none; /* never shrink, even next to long titles */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--fg);
+  font-weight: 700;
+}
+
+.review-item-title {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.review-item-title:hover {
+  text-decoration: underline;
+}
+
+.review-item-meta {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Small outlined label, e.g. "draft" in the local preview. */
+.badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}

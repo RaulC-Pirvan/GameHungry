@@ -1,4 +1,22 @@
 {{define "content"}}
 <h1 class="page-title">Latest reviews</h1>
-<p class="muted">Reviews are coming soon.</p>
+
+{{with .Data}}
+<ul class="review-list">
+  {{range .}}
+  <li class="review-item">
+    <span class="score-chip" title="{{.ScoreLabel}}">{{.ScoreText}}</span>
+    <div>
+      <a class="review-item-title" href="/reviews/{{.Slug}}/">{{.Title}}</a>
+      <p class="review-item-meta">
+        {{.Date.Format "2 Jan 2006"}} · {{range $i, $p := .Platforms}}{{if $i}}, {{end}}{{$p}}{{end}}
+        {{if eq .Status "draft"}}<span class="badge">draft</span>{{end}}
+      </p>
+    </div>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<p class="muted">No reviews yet.</p>
+{{end}}
 {{end}}

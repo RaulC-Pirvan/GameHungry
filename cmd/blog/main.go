@@ -68,6 +68,7 @@ Run "blog <command> -h" for command flags.`)
 func newMux(s *site.Site, contentDir string) *http.ServeMux {
 	mux := http.NewServeMux()
 	reviewsDir := filepath.Join(contentDir, "reviews")
+	aboutPath := filepath.Join(contentDir, "about.md")
 
 	// CSS, fonts and JS from the embedded web/static folder.
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(site.Static())))
@@ -92,10 +93,17 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		about, err := content.LoadAbout(aboutPath)
+		if err != nil {
+			slog.Error("load about", "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
 		slug := r.PathValue("slug")
 		for _, rv := range reviews {
 			if rv.Slug == slug {
-				s.ServePage(w, "review", site.Page{Title: rv.Title, Data: rv})
+				s.ServePage(w, "review", site.Page{Title: rv.Title, Data: rv, About: &about})
 				return
 			}
 		}

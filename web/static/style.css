@@ -403,3 +403,41 @@ a:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- About box (under every review) ---------- */
+.about-box {
+  display: flex;
+  gap: 16px;
+  margin-top: 32px;
+  padding: 20px;
+  background: var(--surface);
+  border-left: 3px solid var(--fg);
+}
+
+.about-avatar {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover; /* crop to fill the circle without stretching */
+  filter: grayscale(1); /* keeps the photo in the monochrome style */
+}
+
+.about-heading {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.about-text p {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.about-links {
+  margin: 0;
+  font-size: 13px;
+}

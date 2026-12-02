@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/RaulC-Pirvan/GameHungry/internal/content"
 	"github.com/RaulC-Pirvan/GameHungry/web"
 )
 
@@ -20,9 +21,10 @@ var pageNames = []string{"home", "review"}
 
 // Page is the data every template receives.
 type Page struct {
-	Title string // shown in <title>; empty means just "GameHungry"
-	Year  int    // footer year; filled in automatically
-	Data  any    // page-specific data (e.g. the list of reviews)
+	Title string         // shown in <title>; empty means just "GameHungry"
+	Year  int            // footer year; filled in automatically
+	Data  any            // page-specific data (e.g. the list of reviews)
+	About *content.About // author box under reviews; nil = not shown
 }
 
 // Site holds one parsed template set per page.

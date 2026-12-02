@@ -109,3 +109,21 @@ func TestReviewPage(t *testing.T) {
 		}
 	}
 }
+
+// TestNotFoundPage checks unknown URLs get the styled page and a real 404 status.
+func TestNotFoundPage(t *testing.T) {
+	for _, path := range []string{"/nu-exista", "/reviews/nu-exista/"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+
+		testMux(t).ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", path, rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "Level not found") || !strings.Contains(body, `href="/"`) {
+			t.Errorf("%s: not the styled 404 page", path)
+		}
+	}
+}

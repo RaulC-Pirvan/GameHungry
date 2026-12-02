@@ -441,3 +441,21 @@ a:hover {
   margin: 0;
   font-size: 13px;
 }
+
+/* ---------- 404 page ---------- */
+.not-found {
+  padding: 48px 0;
+  text-align: center;
+}
+
+.not-found-code {
+  margin: 0;
+  font-size: 96px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.not-found-title {
+  margin: 8px 0;
+  font-size: 22px;
+}

@@ -17,7 +17,7 @@ import (
 )
 
 // pageNames lists every page template; each is parsed together with base.html.
-var pageNames = []string{"home", "review"}
+var pageNames = []string{"home", "review", "404"}
 
 // Page is the data every template receives.
 type Page struct {
@@ -57,8 +57,14 @@ func (s *Site) Render(w io.Writer, name string, p Page) error {
 	return t.ExecuteTemplate(w, "base", p)
 }
 
-// ServePage renders into a buffer first, so a template error becomes a clean 500.
+// ServePage renders a page with status 200.
 func (s *Site) ServePage(w http.ResponseWriter, name string, p Page) {
+	s.ServeStatus(w, http.StatusOK, name, p)
+}
+
+// ServeStatus renders a page with any status code (e.g. 404).
+// Renders into a buffer first, so a template error becomes a clean 500.
+func (s *Site) ServeStatus(w http.ResponseWriter, status int, name string, p Page) {
 	var buf bytes.Buffer
 	if err := s.Render(&buf, name, p); err != nil {
 		slog.Error("render failed", "page", name, "err", err)
@@ -66,6 +72,7 @@ func (s *Site) ServePage(w http.ResponseWriter, name string, p Page) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status) // must come after headers are set, before the body
 	buf.WriteTo(w)
 }
 

@@ -1,0 +1,38 @@
+{{define "content"}}
+{{with .Data}}
+<article class="review">
+  <header class="review-header">
+    <p class="kicker">review · {{.Game}}</p>
+    <h1 class="review-title">{{.Title}}</h1>
+    {{if .Subtitle}}<p class="review-subtitle">{{.Subtitle}}</p>{{end}}
+    <p class="review-meta">
+      {{.Date.Format "2 January 2006"}} · reviewed on {{range $i, $p := .Platforms}}{{if $i}}, {{end}}{{$p}}{{end}}
+      {{if eq .Status "draft"}}<span class="badge">draft</span>{{end}}
+    </p>
+  </header>
+
+  {{if .Hero}}
+  <img class="review-hero" src="{{.Hero}}" alt="{{.Game}}">
+  {{end}}
+
+  {{if .YouTube}}
+  <!-- youtube-nocookie: no tracking cookies until the reader presses play. -->
+  <div class="review-video">
+    <iframe
+      src="https://www.youtube-nocookie.com/embed/{{.YouTube}}"
+      title="Video review of {{.Game}}"
+      loading="lazy"
+      referrerpolicy="strict-origin-when-cross-origin"
+      allow="accelerometer; encrypted-media; gyroscope; picture-in-picture"
+      allowfullscreen></iframe>
+  </div>
+  {{end}}
+
+  <div class="review-body">
+    {{.HTML}}
+  </div>
+
+  <!-- 4.6: verdict box goes here. -->
+</article>
+{{end}}
+{{end}}

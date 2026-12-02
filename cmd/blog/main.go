@@ -67,6 +67,7 @@ Run "blog <command> -h" for command flags.`)
 // newMux registers all routes; kept separate from serve() so tests can use it.
 func newMux(s *site.Site, contentDir string) *http.ServeMux {
 	mux := http.NewServeMux()
+	reviewsDir := filepath.Join(contentDir, "reviews")
 
 	// CSS, fonts and JS from the embedded web/static folder.
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(site.Static())))
@@ -74,13 +75,31 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 	// Home: all reviews, newest first. Content is re-read on every request,
 	// so edits show up on refresh. Drafts are included (this is the preview).
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		reviews, err := content.LoadReviews(filepath.Join(contentDir, "reviews"))
+		reviews, err := content.LoadReviews(reviewsDir)
 		if err != nil {
 			slog.Error("load reviews", "err", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError) // local preview: show the reason
 			return
 		}
 		s.ServePage(w, "home", site.Page{Data: reviews})
+	})
+
+	// One review: /reviews/<slug>/ exactly; {slug} is read with r.PathValue.
+	mux.HandleFunc("GET /reviews/{slug}/{$}", func(w http.ResponseWriter, r *http.Request) {
+		reviews, err := content.LoadReviews(reviewsDir)
+		if err != nil {
+			slog.Error("load reviews", "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		slug := r.PathValue("slug")
+		for _, rv := range reviews {
+			if rv.Slug == slug {
+				s.ServePage(w, "review", site.Page{Title: rv.Title, Data: rv})
+				return
+			}
+		}
+		http.NotFound(w, r) // styled 404 page comes in 4.9
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

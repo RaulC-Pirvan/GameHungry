@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,4 +80,60 @@ func TestLoadReviewsNamesBadFile(t *testing.T) {
 	if reviews != nil {
 		t.Errorf("expected no reviews when any file is invalid, got %d", len(reviews))
 	}
+}
+
+// writeReview writes a minimal valid review file; tests override what they need.
+func writeReview(t *testing.T, dir, name, date string, score float64) {
+	t.Helper() // failures point at the caller, not this line
+	data := fmt.Sprintf("---\ntitle: T\ngame: G\nplatforms: [PC]\nscore: %v\nverdict: ok\nstatus: draft\ndate: %s\n---\nbody\n", score, date)
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestValidateScoreBoundaries: the edges of the 0–10 range are valid.
+func TestValidateScoreBoundaries(t *testing.T) {
+	for _, s := range []float64{0, 0.1, 9.9, 10} {
+		r := validReview()
+		r.Score = s
+		if err := r.Validate(); err != nil {
+			t.Errorf("score %v rejected: %v", s, err)
+		}
+	}
+}
+
+// TestLoadReviewsSortedNewestFirst checks the list order.
+func TestLoadReviewsSortedNewestFirst(t *testing.T) {
+	dir := t.TempDir()
+	writeReview(t, dir, "older.md", "2026-01-01", 7)
+	writeReview(t, dir, "newer.md", "2026-06-01", 8)
+
+	reviews, err := LoadReviews(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reviews) != 2 || reviews[0].Slug != "newer" || reviews[1].Slug != "older" {
+		t.Errorf("order = %v, want [newer older]", slugs(reviews))
+	}
+}
+
+// TestLoadReviewsCaseDuplicate: on Linux both files can exist; the uppercase one is rejected.
+func TestLoadReviewsCaseDuplicate(t *testing.T) {
+	dir := t.TempDir()
+	writeReview(t, dir, "battlefield.md", "2026-01-01", 7)
+	writeReview(t, dir, "Battlefield.md", "2026-01-01", 7)
+
+	_, err := LoadReviews(dir)
+	if err == nil || !strings.Contains(err.Error(), "Battlefield.md") {
+		t.Errorf("got %v, want an error naming Battlefield.md", err)
+	}
+}
+
+// slugs is a small helper for readable failure messages.
+func slugs(rs []Review) []string {
+	out := make([]string, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, r.Slug)
+	}
+	return out
 }

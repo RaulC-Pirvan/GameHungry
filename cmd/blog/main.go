@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
+	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
 
 func main() {
@@ -64,12 +65,17 @@ Run "blog <command> -h" for command flags.`)
 }
 
 // newMux registers all routes; kept separate from serve() so tests can use it.
-func newMux() *http.ServeMux {
+func newMux(s *site.Site) *http.ServeMux {
 	mux := http.NewServeMux()
+
+	// CSS, fonts and JS from the embedded web/static folder.
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(site.Static())))
+
 	// "/{$}" matches exactly "/", not every path.
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "GameHungry is alive")
+		s.ServePage(w, "home", site.Page{})
 	})
+
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ok")
 	})
@@ -84,9 +90,15 @@ func serve(args []string) error {
 		return err
 	}
 
+	// Parse templates once at startup; a broken template stops the server here.
+	s, err := site.New()
+	if err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           logRequests(newMux()),
+		Handler:           logRequests(newMux(s)),
 		ReadHeaderTimeout: 5 * time.Second, // guards against slow-header (Slowloris) clients
 	}
 

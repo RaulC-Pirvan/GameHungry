@@ -3,8 +3,21 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
+
+// testMux builds the real router with the real embedded templates.
+func testMux(t *testing.T) *http.ServeMux {
+	t.Helper()
+	s, err := site.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newMux(s)
+}
 
 // TestHealthz checks /healthz returns 200 and "ok".
 func TestHealthz(t *testing.T) {
@@ -12,13 +25,28 @@ func TestHealthz(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rec := httptest.NewRecorder()
 
-	newMux().ServeHTTP(rec, req)
+	testMux(t).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 	if got, want := rec.Body.String(), "ok\n"; got != want {
 		t.Errorf("body = %q, want %q", got, want)
+	}
+}
+
+// TestHomePage checks the layout renders with the logo.
+func TestHomePage(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+
+	testMux(t).ServeHTTP(rec, req)
+
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("content-type = %q, want text/html", ct)
+	}
+	if !strings.Contains(rec.Body.String(), `class="logo-hungry">Hungry`) {
+		t.Errorf("home page does not contain the logo")
 	}
 }
 
@@ -32,11 +60,13 @@ func TestRoutes(t *testing.T) {
 	}{
 		{"home", http.MethodGet, "/", http.StatusOK},
 		{"healthz", http.MethodGet, "/healthz", http.StatusOK},
+		{"stylesheet", http.MethodGet, "/static/style.css", http.StatusOK},
+		{"font", http.MethodGet, "/static/fonts/JetBrainsMono-Regular.woff2", http.StatusOK},
 		{"unknown path", http.MethodGet, "/nu-exista", http.StatusNotFound},
 		{"wrong method", http.MethodPost, "/healthz", http.StatusMethodNotAllowed},
 	}
 
-	mux := newMux()
+	mux := testMux(t)
 	for _, tc := range cases {
 		// Each case runs as a named subtest.
 		t.Run(tc.name, func(t *testing.T) {

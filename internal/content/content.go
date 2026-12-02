@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"html/template" // NEW
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,20 +16,21 @@ import (
 
 // Review is one game review: frontmatter fields plus the Markdown body.
 type Review struct {
-	Slug      string    `yaml:"-"` // from the file name, not the YAML
-	Title     string    `yaml:"title"`
-	Subtitle  string    `yaml:"subtitle"`
-	Game      string    `yaml:"game"`
-	Platforms []string  `yaml:"platforms"`
-	Score     float64   `yaml:"score"`
-	Verdict   string    `yaml:"verdict"`
-	Pros      []string  `yaml:"pros"`
-	Cons      []string  `yaml:"cons"`
-	Hero      string    `yaml:"hero"`
-	YouTube   string    `yaml:"youtube"`
-	Status    string    `yaml:"status"`
-	Date      time.Time `yaml:"date"`
-	Body      string    `yaml:"-"` // raw Markdown, rendered later
+	Slug      string        `yaml:"-"` // from the file name, not the YAML
+	Title     string        `yaml:"title"`
+	Subtitle  string        `yaml:"subtitle"`
+	Game      string        `yaml:"game"`
+	Platforms []string      `yaml:"platforms"`
+	Score     float64       `yaml:"score"`
+	Verdict   string        `yaml:"verdict"`
+	Pros      []string      `yaml:"pros"`
+	Cons      []string      `yaml:"cons"`
+	Hero      string        `yaml:"hero"`
+	YouTube   string        `yaml:"youtube"`
+	Status    string        `yaml:"status"`
+	Date      time.Time     `yaml:"date"`
+	Body      string        `yaml:"-"` // raw Markdown
+	HTML      template.HTML `yaml:"-"` // NEW: rendered body, safe to put in templates
 }
 
 // Link is a named URL shown in the about box.
@@ -39,9 +41,10 @@ type Link struct {
 
 // About is the author box shown under every review.
 type About struct {
-	Avatar string `yaml:"avatar"`
-	Links  []Link `yaml:"links"`
-	Body   string `yaml:"-"` // raw Markdown
+	Avatar string        `yaml:"avatar"`
+	Links  []Link        `yaml:"links"`
+	Body   string        `yaml:"-"` // raw Markdown
+	HTML   template.HTML `yaml:"-"` // NEW: rendered body
 }
 
 // splitFrontmatter separates "---\n<yaml>\n---\n<body>" into its two parts.
@@ -83,6 +86,11 @@ func ParseReview(data []byte) (Review, error) {
 		return r, fmt.Errorf("frontmatter: %w", err)
 	}
 	r.Body = string(body)
+
+	// NEW: render the Markdown body to HTML.
+	if r.HTML, err = renderMarkdown(r.Body); err != nil {
+		return r, fmt.Errorf("markdown: %w", err)
+	}
 	return r, nil
 }
 
@@ -115,5 +123,10 @@ func LoadAbout(path string) (About, error) {
 		return a, fmt.Errorf("%s: frontmatter: %w", filepath.Base(path), err)
 	}
 	a.Body = string(body)
+
+	// NEW: render the Markdown body to HTML.
+	if a.HTML, err = renderMarkdown(a.Body); err != nil {
+		return a, fmt.Errorf("%s: markdown: %w", filepath.Base(path), err)
+	}
 	return a, nil
 }

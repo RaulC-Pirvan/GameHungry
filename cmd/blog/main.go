@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
+	"github.com/RaulC-Pirvan/GameHungry/internal/generator"
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
 
@@ -182,26 +183,33 @@ func serve(args []string) error {
 	return nil
 }
 
-// generate validates all content and (in phase 5) builds the static site into --out.
+// generate builds the public static site into --out. Drafts are skipped.
 func generate(args []string) error {
 	fs := flag.NewFlagSet("generate", flag.ExitOnError)
-	out := fs.String("out", "dist", "output directory")
+	out := fs.String("out", "dist", "output directory (emptied first)")
 	contentDir := fs.String("content", "content", "content directory")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	// Any invalid file aborts the build before anything is written.
-	reviews, err := content.LoadReviews(filepath.Join(*contentDir, "reviews"))
+	s, err := site.New()
 	if err != nil {
-		return fmt.Errorf("invalid content:\n%w", err)
-	}
-	about, err := content.LoadAbout(filepath.Join(*contentDir, "about.md"))
-	if err != nil {
-		return fmt.Errorf("invalid content:\n%w", err)
+		return err
 	}
 
-	slog.Info("content ok", "reviews", len(reviews), "about_links", len(about.Links), "out", *out)
+	start := time.Now()
+	res, err := generator.Generate(s, *contentDir, *out)
+	if err != nil {
+		return fmt.Errorf("generate failed:\n%w", err)
+	}
+
+	slog.Info("site generated",
+		"out", *out,
+		"pages", res.Pages,
+		"reviews", res.Reviews,
+		"drafts_skipped", res.Drafts,
+		"took_ms", time.Since(start).Milliseconds(),
+	)
 	return nil
 }
 

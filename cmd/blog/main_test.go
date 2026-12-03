@@ -3,9 +3,12 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/RaulC-Pirvan/GameHungry/internal/generator"
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
 
@@ -124,6 +127,53 @@ func TestNotFoundPage(t *testing.T) {
 		body := rec.Body.String()
 		if !strings.Contains(body, "Level not found") || !strings.Contains(body, `href="/"`) {
 			t.Errorf("%s: not the styled 404 page", path)
+		}
+	}
+}
+
+// TestPreviewMatchesGenerated: the preview and the generated site must produce identical HTML.
+func TestPreviewMatchesGenerated(t *testing.T) {
+	// A content folder with one published review (no drafts, so both sides see the same list).
+	contentDir := t.TempDir()
+	review := "---\ntitle: Same Game\ngame: G\nplatforms: [PC]\nscore: 8\nverdict: ok\nstatus: published\ndate: 2026-01-01\n---\nbody\n"
+	if err := os.MkdirAll(filepath.Join(contentDir, "reviews"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(contentDir, "reviews", "same-game.md"), []byte(review), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(contentDir, "about.md"), []byte("---\nlinks: []\n---\nHi.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := site.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Generated side.
+	outDir := filepath.Join(t.TempDir(), "dist")
+	if _, err := generator.Generate(s, contentDir, outDir); err != nil {
+		t.Fatal(err)
+	}
+
+	// Preview side, compared page by page: URL -> generated file.
+	mux := newMux(s, contentDir)
+	pages := map[string]string{
+		"/":                   "index.html",
+		"/reviews/same-game/": "reviews/same-game/index.html",
+	}
+	for url, file := range pages {
+		req := httptest.NewRequest(http.MethodGet, url, nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+
+		generated, err := os.ReadFile(filepath.Join(outDir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.Body.String() != string(generated) {
+			t.Errorf("%s: preview HTML differs from %s", url, file)
 		}
 	}
 }

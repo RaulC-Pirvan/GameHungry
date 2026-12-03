@@ -72,12 +72,20 @@ func Generate(s *site.Site, contentDir, outDir string) (Result, error) {
 		return nil
 	}
 
-	if err := writePage("index.html", "home", site.Page{Data: published}); err != nil {
+	if err := writePage("index.html", "home", site.Page{Path: "/", Data: published}); err != nil {
 		return res, err
 	}
 	for _, r := range published {
 		rel := filepath.Join("reviews", r.Slug, "index.html") // URL: /reviews/<slug>/
-		if err := writePage(rel, "review", site.Page{Title: r.Title, Data: r, About: &about}); err != nil {
+		p := site.Page{
+			Title:       r.Title,
+			Description: r.Verdict, // the verdict is the best one-line summary
+			Path:        "/reviews/" + r.Slug + "/",
+			Image:       r.Hero,
+			Data:        r,
+			About:       &about,
+		}
+		if err := writePage(rel, "review", p); err != nil {
 			return res, err
 		}
 	}

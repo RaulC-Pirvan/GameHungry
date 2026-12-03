@@ -1,5 +1,5 @@
 // Package site renders pages from the embedded templates.
-// Both the preview server and (later) the static generator use it.
+// Both the preview server and the static generator use it.
 package site
 
 import (
@@ -10,26 +10,43 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
 	"github.com/RaulC-Pirvan/GameHungry/web"
 )
 
+// DefaultDescription is used for pages that don't set their own (e.g. the home page).
+const DefaultDescription = "Written versions of my YouTube game reviews."
+
 // pageNames lists every page template; each is parsed together with base.html.
 var pageNames = []string{"home", "review", "404"}
 
 // Page is the data every template receives.
 type Page struct {
-	Title string         // shown in <title>; empty means just "GameHungry"
-	Year  int            // footer year; filled in automatically
-	Data  any            // page-specific data (e.g. the list of reviews)
-	About *content.About // author box under reviews; nil = not shown
+	Title       string         // shown in <title> and og:title; empty means just "GameHungry"
+	Description string         // meta description and og:description; empty means DefaultDescription
+	Path        string         // page path, e.g. "/reviews/x/"; used for canonical and og:url
+	Image       string         // og:image; a path ("/media/...") or a full URL
+	Year        int            // footer year; filled in automatically
+	BaseURL     string         // public site URL; filled in from Site.BaseURL
+	Data        any            // page-specific data (e.g. the list of reviews)
+	About       *content.About // author box under reviews; nil = not shown
+}
+
+// AbsURL turns a path into a full URL using BaseURL. Full URLs are returned unchanged.
+func (p Page) AbsURL(path string) string {
+	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+		return path
+	}
+	return strings.TrimSuffix(p.BaseURL, "/") + path
 }
 
 // Site holds one parsed template set per page.
 type Site struct {
-	pages map[string]*template.Template
+	BaseURL string // e.g. https://gamehungry.example; empty in the local preview
+	pages   map[string]*template.Template
 }
 
 // New parses all templates once, at startup.
@@ -51,9 +68,14 @@ func (s *Site) Render(w io.Writer, name string, p Page) error {
 	if !ok {
 		return fmt.Errorf("unknown page %q", name)
 	}
+	// Fill in site-wide defaults.
 	if p.Year == 0 {
 		p.Year = time.Now().Year()
 	}
+	if p.Description == "" {
+		p.Description = DefaultDescription
+	}
+	p.BaseURL = s.BaseURL
 	return t.ExecuteTemplate(w, "base", p)
 }
 

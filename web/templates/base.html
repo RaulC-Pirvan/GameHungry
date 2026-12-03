@@ -4,6 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{if .Title}}{{.Title}} · {{end}}GameHungry</title>
+  <meta name="description" content="{{.Description}}">
+
+  <!-- Link previews (Discord, X, Reddit...). Absolute URLs only when BaseURL is known. -->
+  <meta property="og:site_name" content="GameHungry">
+  <meta property="og:type" content="{{if eq .Path "/"}}website{{else}}article{{end}}">
+  <meta property="og:title" content="{{if .Title}}{{.Title}}{{else}}GameHungry{{end}}">
+  <meta property="og:description" content="{{.Description}}">
+  {{if and .BaseURL .Path}}
+  <link rel="canonical" href="{{.AbsURL .Path}}">
+  <meta property="og:url" content="{{.AbsURL .Path}}">
+  {{end}}
+  {{if and .BaseURL .Image}}
+  <meta property="og:image" content="{{.AbsURL .Image}}">
+  <meta name="twitter:card" content="summary_large_image">
+  {{else}}
+  <meta name="twitter:card" content="summary">
+  {{end}}
+
   <link rel="stylesheet" href="/static/style.css">
   <!-- Lets RSS readers find the feed from any page. -->
   <link rel="alternate" type="application/rss+xml" title="GameHungry" href="/feed.xml">

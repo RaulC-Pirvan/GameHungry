@@ -88,5 +88,41 @@ func TestGenerateRefusesDangerousOut(t *testing.T) {
 	}
 }
 
+// TestOpenGraph checks a published review gets absolute link-preview tags.
+func TestOpenGraph(t *testing.T) {
+	contentDir := t.TempDir()
+	outDir := filepath.Join(t.TempDir(), "dist")
+
+	review := "---\ntitle: Great Game\ngame: G\nplatforms: [PC]\nscore: 9\nverdict: A short verdict.\nhero: /media/great/hero.jpg\nstatus: published\ndate: 2026-01-01\n---\nbody\n"
+	writeFile(t, filepath.Join(contentDir, "reviews", "great-game.md"), review)
+	writeFile(t, filepath.Join(contentDir, "about.md"), "---\nlinks: []\n---\nHi.\n")
+
+	s, err := site.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.BaseURL = "https://example.com"
+	if _, err := Generate(s, contentDir, outDir); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := os.ReadFile(filepath.Join(outDir, "reviews", "great-game", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<meta property="og:title" content="Great Game">`,
+		`<meta property="og:description" content="A short verdict.">`,
+		`<meta property="og:url" content="https://example.com/reviews/great-game/">`,
+		`<meta property="og:image" content="https://example.com/media/great/hero.jpg">`,
+		`<meta name="twitter:card" content="summary_large_image">`,
+		`<link rel="canonical" href="https://example.com/reviews/great-game/">`,
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("review page missing %s", want)
+		}
+	}
+}
+
 // sprintf keeps the test lines short.
 func sprintf(format string, a ...any) string { return fmt.Sprintf(format, a...) }

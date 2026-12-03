@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
@@ -59,6 +60,18 @@ func TestGenerate(t *testing.T) {
 	// The draft must not be published.
 	if _, err := os.Stat(filepath.Join(outDir, "reviews", "draft-game")); !os.IsNotExist(err) {
 		t.Errorf("draft was published")
+	}
+
+	// NEW: the home page must not link to the draft either (that would be a public 404).
+	home, err := os.ReadFile(filepath.Join(outDir, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(home), "draft-game") {
+		t.Errorf("home page links to a draft")
+	}
+	if !strings.Contains(string(home), "/reviews/published-game/") {
+		t.Errorf("home page does not link to the published review")
 	}
 }
 

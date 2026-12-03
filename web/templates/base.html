@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{if .Title}}{{.Title}} · {{end}}GameHungry</title>
   <link rel="stylesheet" href="/static/style.css">
+  <!-- Lets RSS readers find the feed from any page. -->
+  <link rel="alternate" type="application/rss+xml" title="GameHungry" href="/feed.xml">
   <!-- Apply the saved theme before first paint, so dark mode never flashes white. -->
   <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
   <script src="/static/theme.js" defer></script>

@@ -188,6 +188,7 @@ func generate(args []string) error {
 	fs := flag.NewFlagSet("generate", flag.ExitOnError)
 	out := fs.String("out", "dist", "output directory (emptied first)")
 	contentDir := fs.String("content", "content", "content directory")
+	baseURL := fs.String("base-url", "http://localhost:8081", "public site URL, used in sitemap and RSS")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -202,9 +203,14 @@ func generate(args []string) error {
 	if err != nil {
 		return fmt.Errorf("generate failed:\n%w", err)
 	}
+	// sitemap.xml, robots.txt, feed.xml need absolute URLs, hence --base-url.
+	if err := generator.WriteFeeds(*contentDir, *out, *baseURL); err != nil {
+		return fmt.Errorf("feeds failed: %w", err)
+	}
 
 	slog.Info("site generated",
 		"out", *out,
+		"base_url", *baseURL,
 		"pages", res.Pages,
 		"reviews", res.Reviews,
 		"drafts_skipped", res.Drafts,

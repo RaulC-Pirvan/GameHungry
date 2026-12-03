@@ -2,7 +2,9 @@
 package generator
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -47,7 +49,8 @@ func Generate(s *site.Site, contentDir, outDir string) (Result, error) {
 	}
 	res.Reviews = len(published)
 
-	if err := os.RemoveAll(outDir); err != nil {
+	// Empty the folder but keep it: it may be a Docker volume mount, which can't be removed.
+	if err := emptyDir(outDir); err != nil {
 		return res, fmt.Errorf("clean %s: %w", outDir, err)
 	}
 
@@ -105,6 +108,23 @@ func checkOutDir(outDir string) error {
 	clean := filepath.Clean(outDir)
 	if clean == "." || clean == "/" || clean == ".." || outDir == "" {
 		return fmt.Errorf("refusing to use %q as output: it would be emptied", outDir)
+	}
+	return nil
+}
+
+// emptyDir deletes everything inside dir but keeps dir itself; creates it if missing.
+func emptyDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return os.MkdirAll(dir, 0o755) // first run: nothing to clean
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -88,7 +88,7 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 			http.Error(w, err.Error(), http.StatusInternalServerError) // local preview: show the reason
 			return
 		}
-		s.ServePage(w, "home", site.Page{Data: reviews})
+		s.ServePage(w, "home", site.Page{Path: "/", Data: reviews})
 	})
 
 	// One review: /reviews/<slug>/ exactly; {slug} is read with r.PathValue.
@@ -109,7 +109,14 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 		slug := r.PathValue("slug")
 		for _, rv := range reviews {
 			if rv.Slug == slug {
-				s.ServePage(w, "review", site.Page{Title: rv.Title, Data: rv, About: &about})
+				s.ServePage(w, "review", site.Page{
+					Title:       rv.Title,
+					Description: rv.Verdict,
+					Path:        "/reviews/" + rv.Slug + "/",
+					Image:       rv.Hero,
+					Data:        rv,
+					About:       &about,
+				})
 				return
 			}
 		}
@@ -188,7 +195,7 @@ func generate(args []string) error {
 	fs := flag.NewFlagSet("generate", flag.ExitOnError)
 	out := fs.String("out", "dist", "output directory (emptied first)")
 	contentDir := fs.String("content", "content", "content directory")
-	baseURL := fs.String("base-url", "http://localhost:8081", "public site URL, used in sitemap and RSS")
+	baseURL := fs.String("base-url", "http://localhost:8081", "public site URL, used in sitemap, RSS and link previews")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -197,6 +204,7 @@ func generate(args []string) error {
 	if err != nil {
 		return err
 	}
+	s.BaseURL = *baseURL // absolute URLs in og:url, og:image, canonical
 
 	start := time.Now()
 	res, err := generator.Generate(s, *contentDir, *out)

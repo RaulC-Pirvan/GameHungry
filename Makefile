@@ -1,0 +1,58 @@
+# GameHungry: common commands. Run "make" or "make help" to list them.
+
+COMPOSE := docker compose -f deploy/docker-compose.yml
+IMAGE   := gamehungry:dev
+
+.DEFAULT_GOAL := help
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[1m%-12s\033[0m %s\n", $$1, $$2}'
+
+# ---------- Go ----------
+
+run: ## Run the preview server without Docker (http://localhost:8080)
+	go run ./cmd/blog serve
+
+test: ## Run all tests
+	go test ./...
+
+cover: ## Tests with coverage report (opens in the browser)
+	go test -coverprofile=coverage.out ./...
+	go tool cover -html=coverage.out -o coverage.html
+	explorer.exe coverage.html || true
+
+lint: ## Check formatting and run go vet
+	@test -z "$$(gofmt -l .)" || (echo "Not gofmt-ed:"; gofmt -l .; exit 1)
+	go vet ./...
+
+build: ## Build the binary into ./blog
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o blog ./cmd/blog
+
+# ---------- Docker ----------
+
+image: ## Build the Docker image
+	docker build -t $(IMAGE) .
+
+image-check: image ## Build the image, then check size and non-root user
+	./scripts/check-image.sh $(IMAGE)
+
+up: ## Start the local stack in the background (rebuilds the image)
+	$(COMPOSE) up -d --build
+
+down: ## Stop and remove the local stack
+	$(COMPOSE) down
+
+logs: ## Follow the app logs (Ctrl+C to stop following)
+	$(COMPOSE) logs -f app
+
+ps: ## Show running containers and their health
+	$(COMPOSE) ps
+
+generate: ## Build the static site into dist/ (in Docker)
+	@mkdir -p dist
+	$(COMPOSE) run --rm generate
+
+clean: ## Remove build outputs
+	rm -rf dist blog coverage.out coverage.html

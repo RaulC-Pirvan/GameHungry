@@ -3,6 +3,7 @@
 COMPOSE := docker compose -f deploy/docker-compose.yml
 IMAGE   := gamehungry:dev
 TF_LOCAL := terraform -chdir=infra/envs/local
+AWS_LOCAL := aws --profile floci
 
 .DEFAULT_GOAL := help
 .PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy
@@ -71,3 +72,12 @@ tf-apply: ## Create/update the local buckets in Floci
 
 tf-destroy: ## Delete everything Terraform created in Floci
 	$(TF_LOCAL) destroy
+
+publish-local: generate ## Generate the site and sync it to the local bucket in Floci
+	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
+	echo "Publishing dist/ to s3://$$bucket (Floci)" && \
+	$(AWS_LOCAL) s3 sync dist/ s3://$$bucket/ --delete
+
+publish-local-dry: ## Show what publish-local would upload or delete, without doing it
+	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
+	$(AWS_LOCAL) s3 sync dist/ s3://$$bucket/ --delete --dryrun

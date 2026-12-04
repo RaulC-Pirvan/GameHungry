@@ -43,8 +43,8 @@ image-check: image ## Build the image, then check size and non-root user
 up: ## Start the local stack in the background (rebuilds the image)
 	$(COMPOSE) up -d --build
 
-down: ## Stop and remove the local stack
-	$(COMPOSE) down
+down: ## Stop and remove the local stack (including the :8081 site)
+	$(COMPOSE) --profile site down
 
 logs: ## Follow logs (default: app). Other service: make logs s=floci
 	$(COMPOSE) logs -f $(or $(s),app)
@@ -55,6 +55,10 @@ ps: ## Show running containers and their health
 generate: ## Build the static site into dist/ (in Docker)
 	@mkdir -p dist
 	$(COMPOSE) run --rm generate
+
+site: generate ## Generate the site and serve dist/ like production (http://localhost:8081)
+	$(COMPOSE) --profile site up -d caddy
+	@echo "Production-like preview: http://localhost:8081"	
 
 clean: ## Remove build outputs
 	rm -rf dist blog coverage.out coverage.html

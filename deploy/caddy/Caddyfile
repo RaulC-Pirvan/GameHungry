@@ -1,0 +1,22 @@
+# Serves the generated site (dist/) the way CloudFront will in production.
+{
+	admin off      # no admin API: nothing to configure at runtime
+	auto_https off # local only, plain HTTP
+}
+
+:8081 {
+	root * /srv
+	encode zstd gzip # compress responses, like CloudFront does
+	file_server      # /reviews/x/ serves /reviews/x/index.html automatically
+
+	# Missing pages get our styled 404.html, with a real 404 status.
+	handle_errors {
+		@notfound expression {err.status_code} == 404
+		handle @notfound {
+			rewrite * /404.html
+			file_server {
+				status 404
+			}
+		}
+	}
+}

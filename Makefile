@@ -4,7 +4,7 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 IMAGE   := gamehungry:dev
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps generate clean
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -44,8 +44,8 @@ up: ## Start the local stack in the background (rebuilds the image)
 down: ## Stop and remove the local stack
 	$(COMPOSE) down
 
-logs: ## Follow the app logs (Ctrl+C to stop following)
-	$(COMPOSE) logs -f app
+logs: ## Follow logs (default: app). Other service: make logs s=floci
+	$(COMPOSE) logs -f $(or $(s),app)
 
 ps: ## Show running containers and their health
 	$(COMPOSE) ps

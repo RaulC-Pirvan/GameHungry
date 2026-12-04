@@ -16,6 +16,13 @@ services:
       - ../content:/srv/content:ro
     restart: unless-stopped
     stop_grace_period: 15s    # more than the app's own 10s shutdown timeout
+    # The binary checks itself: distroless has no curl or shell.
+    healthcheck:
+      test: ["CMD", "/blog", "healthcheck"]
+      interval: 10s           # how often to check
+      timeout: 3s             # a check slower than this counts as failed
+      retries: 3              # failures in a row before "unhealthy"
+      start_period: 5s        # grace time after start; failures don't count yet
     # Hardening: the app needs none of these.
     read_only: true
     cap_drop: [ALL]

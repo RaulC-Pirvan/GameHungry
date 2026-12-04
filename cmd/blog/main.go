@@ -38,6 +38,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "generate":
 		err = generate(os.Args[2:])
+	case "healthcheck":
+		err = healthcheck(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -59,8 +61,9 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `Usage: blog <command> [flags]
 
 Commands:
-  serve      run the local preview server
-  generate   build the static site
+  serve        run the local preview server
+  generate     build the static site
+  healthcheck  exit 0 if the server answers /healthz (for Docker)
 
 Run "blog <command> -h" for command flags.`)
 }
@@ -224,6 +227,29 @@ func generate(args []string) error {
 		"drafts_skipped", res.Drafts,
 		"took_ms", time.Since(start).Milliseconds(),
 	)
+	return nil
+}
+
+// healthcheck calls /healthz and returns an error unless it answers 200.
+// Used by Docker: distroless has no curl, so the binary checks itself.
+func healthcheck(args []string) error {
+	fs := flag.NewFlagSet("healthcheck", flag.ExitOnError)
+	url := fs.String("url", "http://127.0.0.1:8080/healthz", "health endpoint to call")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	// Short timeout: a hung server must count as unhealthy, not block forever.
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(*url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unhealthy: %s returned %d", *url, resp.StatusCode)
+	}
 	return nil
 }
 

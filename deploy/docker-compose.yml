@@ -29,6 +29,19 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Local AWS emulator: S3, CloudFront, IAM... on :4566. Replaces real AWS during development.
+  floci:
+    image: floci/floci:2.6.0@sha256:8e4febf54c41f18b68d7970e81143fea68ed5f50c54688fae0f23a122587a7b5
+    ports:
+      - "127.0.0.1:4566:4566" # AWS CLI / Terraform / SDK talk to this
+    environment:
+      FLOCI_STORAGE_MODE: hybrid # keep buckets and objects across restarts
+    volumes:
+      - floci-data:/app/data     # named volume: Docker manages it, no UID issues
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
   # One-off: build the static site into ../dist.
   # Run with: docker compose -f deploy/docker-compose.yml run --rm generate
   generate:
@@ -43,3 +56,7 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+
+# Named volumes: created and owned by Docker, survive "down" (but not "down -v").
+volumes:
+  floci-data:

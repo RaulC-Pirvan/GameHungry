@@ -1,0 +1,38 @@
+# Local stack for GameHungry. Run from the repo root:
+#   docker compose -f deploy/docker-compose.yml up -d --build
+name: gamehungry
+
+services:
+  # Preview server: the site with drafts, re-reading content on every request.
+  app:
+    build:
+      context: ..            # repo root, relative to this file
+      dockerfile: Dockerfile
+    image: gamehungry:dev
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:8080:8080" # only reachable from this machine
+    volumes:
+      - ../content:/srv/content:ro
+    restart: unless-stopped
+    stop_grace_period: 15s    # more than the app's own 10s shutdown timeout
+    # Hardening: the app needs none of these.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # One-off: build the static site into ../dist.
+  # Run with: docker compose -f deploy/docker-compose.yml run --rm generate
+  generate:
+    image: gamehungry:dev
+    command: ["generate"]
+    profiles: [tools]         # not started by "up"; only with "run"
+    user: "${UID:-1000}:${GID:-1000}" # write dist/ as you, not as nonroot (see 6.1)
+    volumes:
+      - ../content:/srv/content:ro
+      - ../dist:/srv/dist
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

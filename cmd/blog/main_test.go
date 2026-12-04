@@ -177,3 +177,16 @@ func TestPreviewMatchesGenerated(t *testing.T) {
 		}
 	}
 }
+
+// TestHealthcheckCommand runs the subcommand against a real (test) server, then a dead one.
+func TestHealthcheckCommand(t *testing.T) {
+	srv := httptest.NewServer(testMux(t)) // real HTTP server on a random port
+	if err := healthcheck([]string{"--url", srv.URL + "/healthz"}); err != nil {
+		t.Errorf("healthy server reported as unhealthy: %v", err)
+	}
+
+	srv.Close() // now nothing is listening on that port
+	if err := healthcheck([]string{"--url", srv.URL + "/healthz"}); err == nil {
+		t.Error("dead server reported as healthy")
+	}
+}

@@ -2,9 +2,10 @@
 
 COMPOSE := docker compose -f deploy/docker-compose.yml
 IMAGE   := gamehungry:dev
+TF_LOCAL := terraform -chdir=infra/envs/local
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -56,3 +57,17 @@ generate: ## Build the static site into dist/ (in Docker)
 
 clean: ## Remove build outputs
 	rm -rf dist blog coverage.out coverage.html
+
+# ---------- Terraform (local, Floci) ----------
+
+tf-init: ## Terraform init for the local environment
+	$(TF_LOCAL) init
+
+tf-plan: ## Show what Terraform would change in Floci
+	$(TF_LOCAL) plan
+
+tf-apply: ## Create/update the local buckets in Floci
+	$(TF_LOCAL) apply
+
+tf-destroy: ## Delete everything Terraform created in Floci
+	$(TF_LOCAL) destroy

@@ -39,5 +39,17 @@ unclassified:
   location:
     url: "http://localhost:8090/" # used in links, e.g. in GitHub build statuses
 
-# credentials: added in task 8.5 (GitHub)
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          # Fine-grained GitHub token, GameHungry repo only (see .env.example for its permissions).
+          # GitHub Branch Source expects it as username + password, with the token as the password.
+          - usernamePassword:
+              scope: GLOBAL
+              id: "github-token"
+              username: "RaulC-Pirvan"
+              password: "${GITHUB_TOKEN}"
+              description: "GitHub token for GameHungry (read code, write commit statuses)"
+
 # jobs: added in task 8.6 (multibranch pipeline)

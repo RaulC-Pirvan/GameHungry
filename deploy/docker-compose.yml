@@ -76,6 +76,32 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # CI server: image with plugins + JCasC, state (builds, logs) in a named volume.
+  # Start with: make jenkins
+  jenkins:
+    build:
+      context: ./jenkins
+    image: gamehungry-jenkins:dev
+    profiles: [ci]              # heavy (~1 GB RAM): not started by "make up"
+    env_file: ../.env           # JENKINS_ADMIN_PASSWORD; .env is git-ignored
+    environment:
+      PLUGINS_FORCE_UPGRADE: "true" # the image's plugin versions always win over the volume's
+    ports:
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+    restart: unless-stopped
+    stop_grace_period: 30s      # lets running builds be saved cleanly
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s         # Jenkins takes a while to load plugins
+    security_opt:
+      - no-new-privileges:true
+
 # Named volumes: created and owned by Docker, survive "down" (but not "down -v").
 volumes:
   floci-data:
+  jenkins-home:

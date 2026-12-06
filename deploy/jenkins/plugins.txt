@@ -1,0 +1,26 @@
+# Jenkins plugins, installed at image build time by jenkins-plugin-cli.
+# One per line: <plugin-id> or <plugin-id>:<version>
+
+# Configuration as code: the whole Jenkins setup lives in YAML (task 8.2)
+configuration-as-code
+
+# Pipelines: Jenkinsfile, stages, the classic stage view
+workflow-aggregator
+pipeline-stage-view
+
+# Git and GitHub: checkout, multibranch jobs, PR status (tasks 8.5, 8.6, 8.9)
+git
+github-branch-source
+
+# Run pipeline steps inside Docker containers (task 8.4)
+docker-workflow
+
+# Inject credentials into steps without printing them
+credentials-binding
+
+# Nicer builds: timestamps in logs, clean workspace after each build
+timestamper
+ws-cleanup
+
+# Security: who can do what (configured in JCasC)
+matrix-auth

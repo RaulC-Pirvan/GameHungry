@@ -52,4 +52,41 @@ credentials:
               password: "${GITHUB_TOKEN}"
               description: "GitHub token for GameHungry (read code, write commit statuses)"
 
-# jobs: added in task 8.6 (multibranch pipeline)
+jobs:
+  # Job DSL script: creates the multibranch job on every start (idempotent).
+  - script: |
+      multibranchPipelineJob('gamehungry') {
+        displayName('GameHungry')
+        description('One sub-job per branch and per pull request, each running its own Jenkinsfile.')
+
+        branchSources {
+          branchSource {
+            source {
+              github {
+                id('gamehungry-github')         // stable id: keeps build history across restarts
+                repoOwner('RaulC-Pirvan')
+                repository('GameHungry')
+                repositoryUrl('https://github.com/RaulC-Pirvan/GameHungry')
+                configuredByUrl(true)
+                credentialsId('github-token')   // the credential from task 8.5
+                traits {
+                  // Branches: skip those that also have an open PR (the PR job covers them).
+                  gitHubBranchDiscovery { strategyId(1) }
+                  // PRs from this repo: build the PR merged with main, like it would land.
+                  gitHubPullRequestDiscovery { strategyId(1) }
+                }
+              }
+            }
+          }
+        }
+
+        // Scan GitHub every 5 minutes: finds new branches, PRs and commits (polling, task 8.8).
+        triggers {
+          periodicFolderTrigger { interval('5m') }
+        }
+
+        // When a branch is deleted or a PR closed, keep only the last 10 old sub-jobs.
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
+        }
+      }

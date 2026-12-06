@@ -9,3 +9,7 @@ ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=false"
 # Install plugins at build time, from the list in Git.
 COPY --chown=jenkins:jenkins plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
+
+# JCasC: Jenkins configures itself from these YAML files on every start.
+COPY --chown=jenkins:jenkins casc/ /var/jenkins_conf/
+ENV CASC_JENKINS_CONFIG=/var/jenkins_conf

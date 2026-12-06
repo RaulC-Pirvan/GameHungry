@@ -1,0 +1,43 @@
+# Jenkins Configuration as Code (JCasC).
+# Jenkins reads this file on every start and configures itself from it.
+# Secrets come from environment variables: ${VAR} is replaced at startup.
+
+jenkins:
+  systemMessage: "GameHungry CI · configured as code, changes made in the UI are lost on restart"
+
+  # Executors on the built-in node. Best practice is 0 and separate agents;
+  # for a single local machine, the built-in node runs the (containerized) builds.
+  numExecutors: 2
+  mode: NORMAL
+
+  # Local user database; nobody can sign up on their own.
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          name: "Admin"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+
+  # Who may do what. Anonymous users get nothing, not even read access.
+  authorizationStrategy:
+    globalMatrix:
+      entries:
+        - user:
+            name: "admin"
+            permissions:
+              - "Overall/Administer"
+
+  # CSRF protection for forms and API calls (on by default; made explicit here).
+  crumbIssuer: "standard"
+
+  # Remove the "please set a URL" and similar admin warnings once configured.
+  disabledAdministrativeMonitors:
+    - "jenkins.diagnostics.ControllerExecutorsNoAgents"
+
+unclassified:
+  location:
+    url: "http://localhost:8090/" # used in links, e.g. in GitHub build statuses
+
+# credentials: added in task 8.5 (GitHub)
+# jobs: added in task 8.6 (multibranch pipeline)

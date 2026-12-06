@@ -42,9 +42,9 @@ image-check: image ## Build the image, then check size and non-root user
 
 up: ## Start the local stack in the background (rebuilds the image)
 	$(COMPOSE) up -d --build
-
-down: ## Stop and remove the local stack (including the :8081 site)
-	$(COMPOSE) --profile site down
+	
+down: ## Stop and remove the local stack (including the :8081 site and Jenkins)
+	$(COMPOSE) --profile site --profile ci down
 
 logs: ## Follow logs (default: app). Other service: make logs s=floci
 	$(COMPOSE) logs -f $(or $(s),app)
@@ -59,6 +59,10 @@ generate: ## Build the static site into dist/ (in Docker)
 site: generate ## Generate the site and serve dist/ like production (http://localhost:8081)
 	$(COMPOSE) --profile site up -d caddy
 	@echo "Production-like preview: http://localhost:8081"	
+
+jenkins: ## Start Jenkins (http://localhost:8090); first start takes ~1 minute
+	$(COMPOSE) --profile ci up -d --build jenkins
+	@echo "Jenkins: http://localhost:8090 (user: admin, password: from .env)"
 
 clean: ## Remove build outputs
 	rm -rf dist blog coverage.out coverage.html

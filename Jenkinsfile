@@ -1,22 +1,159 @@
 // CI pipeline for GameHungry. Runs for every branch and pull request.
-// Real stages (lint, test, build, scan) come in task 8.7.
+// Checks run in pinned tool containers; the image is built and scanned on the agent.
 pipeline {
   agent any
 
   options {
+    skipDefaultCheckout()                          // we check out in our own stage
     timestamps()                                   // time on every log line
     timeout(time: 20, unit: 'MINUTES')             // a stuck build fails instead of hanging forever
     disableConcurrentBuilds()                      // one build per branch at a time
     buildDiscarder(logRotator(numToKeepStr: '20')) // keep the last 20 builds per branch
   }
 
+  environment {
+    // Tool containers run as uid 1000 with no writable HOME: keep every cache in the workspace.
+    CACHE               = "${env.WORKSPACE}/.cache"
+    XDG_CACHE_HOME      = "${env.WORKSPACE}/.cache"
+    GOCACHE             = "${env.WORKSPACE}/.cache/go-build"
+    GOMODCACHE          = "${env.WORKSPACE}/.cache/go-mod"
+    GOLANGCI_LINT_CACHE = "${env.WORKSPACE}/.cache/golangci-lint"
+    GOFLAGS             = '-modcacherw'            // module cache stays deletable by cleanWs()
+    GOTOOLCHAIN         = 'local'                  // never download another Go version
+    CGO_ENABLED         = '0'                      // pure Go: no C compiler in the images
+    CHECKPOINT_DISABLE  = '1'                      // Terraform: no version check calls
+  }
+
   stages {
-    stage('Info') {
+    stage('Checkout') {
       steps {
-        echo "Branch: ${env.BRANCH_NAME}"
-        echo "Pull request: ${env.CHANGE_ID ?: 'none'}"
-        echo "Commit: ${env.GIT_COMMIT}"
+        script {
+          // checkout returns the SCM variables; keep the commit for tagging the image.
+          def scmVars = checkout scm
+          env.GIT_COMMIT = scmVars.GIT_COMMIT
+          env.IMAGE_TAG = "gamehungry:${scmVars.GIT_COMMIT.substring(0, 12)}"
+        }
+        echo "Branch: ${env.BRANCH_NAME}, PR: ${env.CHANGE_ID ?: 'none'}, image: ${env.IMAGE_TAG}"
       }
+    }
+
+    stage('Checks') {
+      parallel {
+        stage('Lint') {
+          agent {
+            docker {
+              image 'golangci/golangci-lint:v2.16.0-alpine@sha256:6f57a3cf4ec1cfcfc6d7f17eaf42b139372d760baa4b4ef11323d72d0be28ad5'
+              reuseNode true                       // same node and workspace as the pipeline
+            }
+          }
+          steps {
+            sh '''
+              unformatted=$(gofmt -l cmd internal web)
+              if [ -n "$unformatted" ]; then echo "Not gofmt-ed:"; echo "$unformatted"; exit 1; fi
+            '''
+            sh 'go vet ./...'
+            sh 'golangci-lint run --timeout 5m ./...'
+          }
+        }
+
+        stage('Test') {
+          agent {
+            docker {
+              image 'golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868'
+              reuseNode true
+            }
+          }
+          steps {
+            sh 'go test -covermode=atomic -coverprofile=coverage.out ./...'
+            sh 'go tool cover -func=coverage.out | tail -n 1'   // total coverage in the log
+            sh 'go tool cover -html=coverage.out -o coverage.html'
+          }
+          post {
+            always {
+              archiveArtifacts artifacts: 'coverage.html', allowEmptyArchive: true
+            }
+          }
+        }
+
+        stage('Terraform') {
+          agent {
+            docker {
+              image 'hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f'
+              args '--entrypoint='                 // image entrypoint is terraform; Jenkins needs a shell
+              reuseNode true
+            }
+          }
+          steps {
+            sh 'terraform fmt -check -recursive -diff infra'
+            sh 'terraform -chdir=infra/envs/local init -backend=false -input=false'
+            sh 'terraform -chdir=infra/envs/local validate'
+          }
+        }
+
+        stage('Secrets') {
+          agent {
+            docker {
+              image 'zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f'
+              args '--entrypoint='
+              reuseNode true
+            }
+          }
+          steps {
+            // Scans the whole Git history; --redact keeps found secrets out of the log.
+            sh 'gitleaks git --redact --no-banner --verbose .'
+          }
+        }
+
+        stage('Dependencies') {
+          agent {
+            docker {
+              image 'aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+              args '--entrypoint='
+              reuseNode true
+            }
+          }
+          steps {
+            // Known vulnerabilities in go.mod dependencies (and the Go version it declares).
+            sh '''
+              trivy fs --cache-dir "$CACHE/trivy" --scanners vuln \
+                --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+                --skip-dirs .cache --skip-dirs '**/.terraform' .
+            '''
+          }
+        }
+      }
+    }
+
+    stage('Build image') {
+      steps {
+        // Runs on the agent: the docker CLI talks to the dind daemon.
+        sh 'docker build --label org.opencontainers.image.revision="$GIT_COMMIT" -t "$IMAGE_TAG" .'
+        sh 'docker save -o image.tar "$IMAGE_TAG"'
+      }
+    }
+
+    stage('Scan image') {
+      agent {
+        docker {
+          image 'aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+          args '--entrypoint='
+          reuseNode true
+        }
+      }
+      steps {
+        // Scans the saved tarball: OS packages of the base image and the Go binary.
+        sh '''
+          trivy image --input image.tar --cache-dir "$CACHE/trivy" --scanners vuln \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+        '''
+      }
+    }
+  }
+
+  post {
+    always {
+      sh 'docker rmi "$IMAGE_TAG" || true'         // do not fill the dind disk with build images
+      cleanWs()
     }
   }
 }

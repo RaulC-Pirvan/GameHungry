@@ -1,6 +1,7 @@
 # Jenkins Configuration as Code (JCasC).
 # Jenkins reads this file on every start and configures itself from it.
-# Secrets come from environment variables: ${VAR} is replaced at startup.
+# Secrets come from OpenBao: ${secret/<path>/<field>} is read at startup through an AppRole login
+# (hashicorp-vault-plugin, connection settings in the CASC_VAULT_FILE Docker secret; see docs/openbao.md).
 
 jenkins:
   systemMessage: "GameHungry CI · configured as code, changes made in the UI are lost on restart"
@@ -17,7 +18,7 @@ jenkins:
       users:
         - id: "admin"
           name: "Admin"
-          password: "${JENKINS_ADMIN_PASSWORD}"
+          password: "${secret/jenkins/admin/password}"
 
   # Who may do what. Anonymous users get nothing, not even read access.
   authorizationStrategy:
@@ -55,14 +56,14 @@ credentials:
           - usernamePassword:
               scope: GLOBAL
               id: "github-token"
-              username: "RaulC-Pirvan"
-              password: "${GITHUB_TOKEN}"
+              username: "${secret/jenkins/github/username}"
+              password: "${secret/jenkins/github/token}"
               description: "GitHub token for GameHungry (read code, write commit statuses)"
           # Shared secret of the GitHub webhook; the same value is set in the repo's webhook settings.
           - string:
               scope: GLOBAL
               id: "github-webhook-secret"
-              secret: "${GITHUB_WEBHOOK_SECRET}"
+              secret: "${secret/jenkins/webhook/secret}"
               description: "GitHub webhook secret (verifies event signatures)"
 
 jobs:

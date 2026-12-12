@@ -83,8 +83,12 @@ services:
       context: ./jenkins
     image: gamehungry-jenkins:dev
     profiles: [ci]              # heavy (~1 GB RAM): not started by "make up"
-    env_file: ../.env           # JENKINS_ADMIN_PASSWORD; .env is git-ignored
+    # No .env: Jenkins reads its secrets from OpenBao at startup (task 9.5).
+    secrets:
+      - casc_vault              # AppRole login for JCasC, mounted read-only at /run/secrets/casc_vault
     environment:
+      CASC_VAULT_FILE: /run/secrets/casc_vault
+      CASC_STRICT_SECRET_RESOLUTION: "true" # fail closed: abort boot instead of using empty secrets
       PLUGINS_FORCE_UPGRADE: "true" # the image's plugin versions always win over the volume's
       # Talk to the docker:dind service over TLS, not to the host's Docker.
       DOCKER_HOST: tcp://docker:2376
@@ -201,6 +205,12 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+
+# File-based secrets: bind-mounted read-only into /run/secrets/ of the services that list them;
+# unlike environment variables they do not show in "docker inspect".
+secrets:
+  casc_vault:
+    file: ./jenkins/secrets/casc-vault.properties # written by "make jenkins-approle", git-ignored
 
 # Named volumes: created and owned by Docker, survive "down" (but not "down -v").
 volumes:

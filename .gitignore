@@ -24,6 +24,9 @@ override.tf.json
 tfplan
 *.tfplan
 
+# ---- Jenkins AppRole login for OpenBao (written by make jenkins-approle) ----
+deploy/jenkins/secrets/
+
 # ---- Backups (OpenBao snapshots: encrypted, but never in Git) ----
 backups/
 

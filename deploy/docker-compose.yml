@@ -154,7 +154,10 @@ services:
   # OpenBao secrets manager (real mode, task 9.2): encrypted Raft storage in a volume.
   # Starts SEALED after every (re)start: run "make unseal" with the unseal keys from the password manager.
   openbao:
-    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    # Official image + the AWS secrets engine plugin (task 9.7); base and plugin pinned in the Dockerfile.
+    build:
+      context: ./openbao
+    image: gamehungry-openbao:dev
     profiles: [secrets]
     # Call bao directly: the entrypoint's "server" shortcut always adds dev-mode flags.
     command: ["bao", "server", "-config=/openbao/config/config.hcl"]

@@ -21,6 +21,18 @@ path "sys/mounts/*" {
   capabilities = ["create", "read", "update", "delete", "list", "sudo"]
 }
 
+# AWS secrets engine (task 9.7): root credentials (OpenBao never returns the secret key),
+# their rotation, roles, and deploy credentials for local deploys (make deploy-local).
+path "aws/config/*" {
+  capabilities = ["create", "read", "update"]
+}
+path "aws/roles/*" {
+  capabilities = ["create", "read", "update", "delete", "list"]
+}
+path "aws/creds/deploy" {
+  capabilities = ["read"]
+}
+
 # Policies. Whoever can write policies can grant themselves more: admin is trusted, but it is
 # a revocable, expiring, audited identity, unlike the root token.
 path "sys/policies/acl" {

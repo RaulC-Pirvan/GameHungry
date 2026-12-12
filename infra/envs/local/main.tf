@@ -31,3 +31,10 @@ module "site" {
   prefix        = "gamehungry-local"
   force_destroy = true # local only: allow destroy even when buckets have files
 }
+# OpenBao's AWS secrets engine issues 15-minute deploy credentials from this (task 9.7).
+module "deploy_access" {
+  source = "../../modules/deploy-access"
+
+  prefix          = "gamehungry-local"
+  site_bucket_arn = module.site.site_bucket_arn
+}

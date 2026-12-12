@@ -12,6 +12,11 @@ path "secret/data/ci/*" {
   capabilities = ["read"]
 }
 
+# 15-minute AWS credentials for a deploy (task 9.7), issued fresh on every read.
+path "aws/creds/deploy" {
+  capabilities = ["read"]
+}
+
 # Not granted on purpose: list (Jenkins knows the exact paths), metadata and old versions,
 # any write, and everything under sys/. Token self-management (lookup, renew, revoke itself)
 # comes from the built-in "default" policy.

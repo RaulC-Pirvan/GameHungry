@@ -67,7 +67,7 @@ KV version 2 is mounted at `secret/`. Layout:
 | `secret/jenkins/admin` | `password` | Jenkins (JCasC), at startup |
 | `secret/jenkins/github` | `username`, `token` | Jenkins, on every use: checkout, scans, commit statuses |
 | `secret/jenkins/webhook` | `secret` | Jenkins, on every webhook: signature check |
-| `secret/ci/aws-local` | `access_key_id`, `secret_access_key`, `region` | pipeline, publishing to Floci |
+| `secret/ci/aws-local` | `access_key_id`, `secret_access_key`, `region` | legacy static Floci keys; deploys use `aws/creds/deploy` (task 9.7) |
 
 `jenkins/` holds Jenkins' own configuration secrets, `ci/` the secrets a build asks for in a
 single stage. Policies (task 9.4) grant access per path, so the split matters. Each secret
@@ -181,6 +181,41 @@ Jenkins (`credentials.xml`, encrypted with Jenkins' key) is the AppRole login it
 - at runtime, a sealed or stopped OpenBao makes checkouts and scans fail and webhooks get
   HTTP 500 (the event is refused, never accepted unchecked). Unseal, then re-run the build or
   wait for the next scan.
+
+## AWS deploy credentials: the AWS secrets engine (task 9.7)
+
+Instead of a long-lived AWS key, every deploy asks OpenBao for a fresh one:
+
+    make bao c="read aws/creds/deploy"   # new keys each time, valid 15 minutes (AWS minimum for STS)
+
+How it works:
+- `infra/modules/deploy-access` (Terraform) creates an IAM user `<prefix>-openbao`, which may
+  only assume the deploy role and rotate its own key, and the role `<prefix>-deploy`, which may
+  only sync the site bucket (`s3:ListBucket`, `GetObject`, `PutObject`, `DeleteObject`).
+- OpenBao holds the openbao user's key (`aws/config/root`) and, on each read of
+  `aws/creds/deploy`, calls `sts:AssumeRole` on the deploy role. The returned keys expire on
+  their own after 15 minutes; nothing has to clean them up.
+- `rotate-root`: right after receiving its key, OpenBao replaces it with a new one and deletes
+  the old one. The final key exists only inside OpenBao, which never returns the secret part.
+
+Setup, once (and again after recreating the IAM user, with `NEW_ROOT_KEY=1`):
+
+    make tf-apply                   # IAM user and role (Floci now, the real account in phase 13)
+    source scripts/bao-login.sh
+    make openbao-access             # policies: admin gets aws/*, jenkins gets aws/creds/deploy
+    make aws-engine                 # engine, root key (via stdin) + rotation, deploy role, smoke test
+
+Use: `make deploy-local` publishes `dist/` to the Floci bucket with temporary keys
+(`scripts/with-deploy-creds.sh` runs any command with them, without printing them). The
+`jenkins` policy may read `aws/creds/deploy` for CI deploys, but not the root config or roles.
+In Floci IAM is not enforced, so the role's limits only take effect on real AWS (phase 13),
+where only the endpoints change (`AWS_ENDPOINT_FOR_OPENBAO=` empty, a real admin `AWS_CLI`).
+
+The plugin: since OpenBao 2.x the cloud engines are not built in. `deploy/openbao/Dockerfile`
+copies the official `openbao-plugin-secrets-aws` binary into the image (both images pinned by
+digest), so OpenBao never downloads anything at startup. `config.hcl` declares it with the
+binary's SHA-256, which OpenBao checks before running it. To upgrade: new image digest in the
+Dockerfile, new `version` and `sha256sum` in `config.hcl`, then `make openbao && make unseal`.
 
 ## Concepts
 

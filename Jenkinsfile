@@ -41,6 +41,7 @@ pipeline {
     GOTOOLCHAIN         = 'local'                  // never download another Go version
     CGO_ENABLED         = '0'                      // pure Go: no C compiler in the images
     CHECKPOINT_DISABLE  = '1'                      // Terraform: no version check calls
+    REGISTRY            = 'registry:5000'          // local registry, as the dind daemon reaches it
   }
 
   stages {
@@ -186,11 +187,33 @@ pipeline {
         '''
       }
     }
+
+    stage('Push image') {
+      // Only main: a PR build tests a temporary merge commit that never lands as such.
+      // Reached only if every check and the image scan passed.
+      when { branch 'main' }
+      steps {
+        banner('docker push', STYLE.docker)
+        sh 'docker tag "$IMAGE_TAG" "$REGISTRY/$IMAGE_TAG"'
+        sh 'docker push "$REGISTRY/$IMAGE_TAG"'
+        // The digest identifies this exact image, even if the tag is ever pushed again.
+        // Asked from the registry itself: the local RepoDigests can show a different digest.
+        sh '''
+          repo=${IMAGE_TAG%%:*}; tag=${IMAGE_TAG#*:}
+          digest=$(curl -fsSI \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "http://$REGISTRY/v2/$repo/manifests/$tag" | tr -d '\\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }')
+          test -n "$digest"
+          echo "Pushed $REGISTRY/$repo:$tag ($digest)"
+        '''
+      }
+    }
   }
 
   post {
     always {
-      sh 'docker rmi "$IMAGE_TAG" || true'         // do not fill the dind disk with build images
+      // Do not fill the dind disk with build images; the registry keeps the pushed ones.
+      sh 'docker rmi "$IMAGE_TAG" "$REGISTRY/$IMAGE_TAG" || true'
       cleanWs()
     }
     // Final result as a colored line at the end of the log.

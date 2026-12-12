@@ -7,7 +7,7 @@ TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -61,9 +61,12 @@ site: generate ## Generate the site and serve dist/ like production (http://loca
 	$(COMPOSE) --profile site up -d caddy
 	@echo "Production-like preview: http://localhost:8081"	
 
-jenkins: ## Start Jenkins (http://localhost:8090) and the webhook relay; first start takes ~1 minute
-	$(COMPOSE) --profile ci up -d --build jenkins smee
+jenkins: ## Start Jenkins (http://localhost:8090), the webhook relay and the registry; first start takes ~1 minute
+	$(COMPOSE) --profile ci up -d --build jenkins smee registry
 	@echo "Jenkins: http://localhost:8090 (user: admin, password: from .env)"
+
+registry-ls: ## List the image tags in the local registry (localhost:5000)
+	@curl -fs http://localhost:5000/v2/gamehungry/tags/list || echo "no gamehungry images yet"
 
 clean: ## Remove build outputs
 	rm -rf dist blog coverage.out coverage.html

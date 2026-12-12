@@ -135,6 +135,8 @@ services:
     image: docker:29.10.1-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
     profiles: [ci]
     privileged: true
+    # The local registry speaks plain HTTP; dockerd only allows that for localhost unless told so.
+    command: ["--insecure-registry=registry:5000"]
     environment:
       DOCKER_TLS_CERTDIR: /certs  # generate TLS certs; clients must present one
     volumes:
@@ -143,9 +145,32 @@ services:
       - docker-data:/var/lib/docker    # image cache for builds, kept between restarts
     restart: unless-stopped
 
+  # Local Docker registry: Jenkins pushes the scanned image of every main build here,
+  # tagged with the commit (registry:5000/gamehungry:<12-char sha>). Plain HTTP, no auth: local only.
+  registry:
+    image: registry:3.1.4@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2
+    profiles: [ci]
+    environment:
+      REGISTRY_LOG_LEVEL: info  # the image default is debug
+    ports:
+      - "127.0.0.1:5000:5000"   # pull from this machine: docker pull localhost:5000/gamehungry:<sha>
+    volumes:
+      - registry-data:/var/lib/registry # pushed images survive restarts
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5000/v2/"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
 # Named volumes: created and owned by Docker, survive "down" (but not "down -v").
 volumes:
   floci-data:
   jenkins-home:
   docker-certs:
   docker-data:
+  registry-data:

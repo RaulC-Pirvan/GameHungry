@@ -7,7 +7,7 @@ How work flows through this repository.
 - `main` is always deployable. Nobody commits to it directly.
 - Every change starts as a branch from an up-to-date `main`.
 - Every change lands through a pull request.
-- Once CI is in place, a PR can only be merged when the pipeline is green.
+- A PR can only be merged when the Jenkins pipeline is green (see Merging).
 
 ## Branch naming
 
@@ -36,6 +36,14 @@ Conventional Commits, with the Jira key after the type:
 - **Squash merge only.** Each PR becomes one commit on `main`.
 - The squash commit message follows the commit convention above.
 - Branches are deleted automatically after merge.
+- Merging needs a green `continuous-integration/jenkins/pr-merge` status, set by Jenkins
+  after building the PR merged with `main`.
+- The branch must be up to date with `main`. If it is behind, click "Update branch":
+  the webhook starts a new build, and the PR can be merged once it passes.
+
+These rules live in the `protect-main` ruleset, versioned in
+`.github/rulesets/protect-main.json`. Change the file through a PR, then apply it with
+`make ruleset`. Nobody can bypass it; if Jenkins is down, PRs wait.
 
 ## Daily workflow
 

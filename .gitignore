@@ -24,6 +24,9 @@ override.tf.json
 tfplan
 *.tfplan
 
+# ---- Backups (OpenBao snapshots: encrypted, but never in Git) ----
+backups/
+
 # ---- Secrets: never commit ----
 .env
 .env.*

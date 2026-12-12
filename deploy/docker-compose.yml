@@ -145,22 +145,25 @@ services:
       - docker-data:/var/lib/docker    # image cache for builds, kept between restarts
     restart: unless-stopped
 
-  # OpenBao in DEV MODE (task 9.1): in-memory storage, auto-unsealed, fixed root token.
-  # Everything is lost on restart. For learning only; real mode with storage comes in 9.2.
+  # OpenBao secrets manager (real mode, task 9.2): encrypted Raft storage in a volume.
+  # Starts SEALED after every (re)start: run "make unseal" with the unseal keys from the password manager.
   openbao:
     image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
     profiles: [secrets]
+    # Call bao directly: the entrypoint's "server" shortcut always adds dev-mode flags.
+    command: ["bao", "server", "-config=/openbao/config/config.hcl"]
     environment:
-      BAO_DEV_ROOT_TOKEN_ID: ${BAO_DEV_ROOT_TOKEN_ID:-} # from .env; empty = random token, printed in the logs
-      BAO_API_ADDR: http://127.0.0.1:8200
-      # For the bao CLI inside the container (docker compose exec openbao bao ...):
-      BAO_ADDR: http://127.0.0.1:8200               # plain HTTP: dev mode has no TLS
-      BAO_TOKEN: ${BAO_DEV_ROOT_TOKEN_ID:-}         # dev only: the CLI is logged in as root
+      SKIP_CHOWN: "true"                # already runs as the openbao user; the config is read-only
+      BAO_ADDR: http://127.0.0.1:8200   # for the bao CLI inside the container (no TLS yet)
     ports:
       - "127.0.0.1:8200:8200"   # HTTP API and web UI, this machine only
+    volumes:
+      - ./openbao/config.hcl:/openbao/config/config.hcl:ro
+      - openbao-data:/openbao/file      # encrypted data; useless without the unseal keys
     restart: unless-stopped
     healthcheck:
-      # Exit code 0 = unsealed and ready, 2 = sealed, 1 = error.
+      # Exit code 0 = unsealed and ready, 2 = sealed or not initialized, 1 = error.
+      # So "unhealthy" right after a restart means: waiting to be unsealed.
       test: ["CMD", "bao", "status"]
       interval: 10s
       timeout: 3s
@@ -200,3 +203,4 @@ volumes:
   docker-certs:
   docker-data:
   registry-data:
+  openbao-data:

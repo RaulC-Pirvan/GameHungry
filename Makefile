@@ -7,7 +7,7 @@ TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -44,8 +44,8 @@ image-check: image ## Build the image, then check size and non-root user
 up: ## Start the local stack in the background (rebuilds the image)
 	$(COMPOSE) up -d --build
 	
-down: ## Stop and remove the local stack (including the :8081 site and Jenkins)
-	$(COMPOSE) --profile site --profile ci down
+down: ## Stop and remove the local stack (including the :8081 site, Jenkins and OpenBao)
+	$(COMPOSE) --profile site --profile ci --profile secrets down
 
 logs: ## Follow logs (default: app). Other service: make logs s=floci
 	$(COMPOSE) logs -f $(or $(s),app)
@@ -67,6 +67,13 @@ jenkins: ## Start Jenkins (http://localhost:8090), the webhook relay and the reg
 
 registry-ls: ## List the image tags in the local registry (localhost:5000)
 	@curl -fs http://localhost:5000/v2/gamehungry/tags/list || echo "no gamehungry images yet"
+
+openbao: ## Start OpenBao in dev mode (http://localhost:8200); data is lost on restart
+	$(COMPOSE) --profile secrets up -d openbao
+	@echo "OpenBao: http://localhost:8200 (token: BAO_DEV_ROOT_TOKEN_ID from .env)"
+
+bao: ## Run a bao CLI command in the OpenBao container, e.g. make bao c="kv list secret"
+	$(COMPOSE) exec openbao bao $(c)
 
 clean: ## Remove build outputs
 	rm -rf dist blog coverage.out coverage.html

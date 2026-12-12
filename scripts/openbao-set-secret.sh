@@ -2,7 +2,8 @@
 # Set one field of a secret in OpenBao (task 9.5), e.g. after rotating the GitHub token:
 #   make secret-set p=jenkins/github f=token
 # The value is read at a hidden prompt and sent through stdin; other fields of the secret are kept (patch).
-# Needs BAO_TOKEN (source scripts/bao-login.sh). Restart the consumer afterwards (make jenkins).
+# Needs BAO_TOKEN (source scripts/bao-login.sh). Jenkins reads new values on next use; only
+# secret/jenkins/admin (read at boot) needs a restart: make jenkins.
 set -euo pipefail
 
 CONTAINER=${OPENBAO_CONTAINER:-gamehungry-openbao-1}

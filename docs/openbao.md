@@ -65,8 +65,8 @@ KV version 2 is mounted at `secret/`. Layout:
 | Path | Fields | Used by |
 |---|---|---|
 | `secret/jenkins/admin` | `password` | Jenkins (JCasC), at startup |
-| `secret/jenkins/github` | `username`, `token` | Jenkins (JCasC): checkout, scans, commit statuses |
-| `secret/jenkins/webhook` | `secret` | Jenkins (JCasC): webhook signature check |
+| `secret/jenkins/github` | `username`, `token` | Jenkins, on every use: checkout, scans, commit statuses |
+| `secret/jenkins/webhook` | `secret` | Jenkins, on every webhook: signature check |
 | `secret/ci/aws-local` | `access_key_id`, `secret_access_key`, `region` | pipeline, publishing to Floci |
 
 `jenkins/` holds Jenkins' own configuration secrets, `ci/` the secrets a build asks for in a
@@ -90,7 +90,9 @@ Rotating a value (admin token exported): the new value is typed at a hidden prom
 through stdin, never as `key=value` on the command line, which ends up in the shell history
 and the process list. `kv patch` keeps the other fields of the secret.
 
-    make secret-set p=jenkins/github f=token     # then "make jenkins" so JCasC reads it
+    make secret-set p=jenkins/github f=token     # Jenkins uses it at once, no restart
+
+Only `secret/jenkins/admin` is read at boot: after changing the admin password, run `make jenkins`.
 
 ### Audit log
 
@@ -142,7 +144,7 @@ token; the official advice is to open them only for the few minutes it takes. Re
 needs both access to this machine (to change the config) and the unseal keys. The keys are the
 last line: losing the admin password is fixable, losing the keys is not.
 
-## Jenkins login: AppRole (task 9.5)
+## Jenkins and OpenBao: AppRole and Vault credentials (tasks 9.5, 9.6)
 
 Jenkins logs in with AppRole, the auth method meant for machines: a **role ID** (like a
 user name, not secret) plus a **secret ID** (like a password). The login returns a `service`
@@ -153,18 +155,32 @@ token with the `jenkins` policy, valid 15 minutes and renewable up to 1 hour; th
     make jenkins-approle            # role + new secret ID, old secret IDs destroyed
     make jenkins                    # recreate Jenkins so it uses the new secret ID
 
-`make jenkins-approle` writes `deploy/jenkins/secrets/casc-vault.properties` (git-ignored,
-mode 600). Compose mounts it as a Docker secret at `/run/secrets/casc_vault` and points
-`CASC_VAULT_FILE` at it: URL, role ID, secret ID, KV version and the three paths JCasC reads.
-`jenkins.yaml` refers to values by full path, e.g. `${secret/jenkins/github/token}`. Run it
-again to rotate the secret ID (e.g. after a leak): the old one stops working at once.
+`make jenkins-approle` writes three git-ignored files (mode 600) in `deploy/jenkins/secrets/`,
+which compose mounts as Docker secrets under `/run/secrets/`:
 
-Startup dependency: JCasC reads secrets only while Jenkins boots, so OpenBao must be running
-and unsealed first. `make jenkins` checks that (and that the properties file exists) and
-stops with a hint otherwise. `CASC_STRICT_SECRET_RESOLUTION=true` makes Jenkins **fail
-closed**: if a secret cannot be read (OpenBao sealed, secret ID revoked), boot aborts instead
-of silently using empty strings, which would mean an empty admin password or webhook secret.
-Running builds do not need OpenBao; only a restart does.
+| File | Used for |
+|---|---|
+| `casc-vault.properties` (`CASC_VAULT_FILE`) | JCasC at boot: reads `${secret/jenkins/admin/password}` for the local admin user |
+| `openbao-role-id`, `openbao-secret-id` | the `openbao-approle` credential (`${openbao_role_id}`: JCasC reads `/run/secrets/<name>`) |
+
+Run it again to rotate the secret ID (e.g. after a leak): the old one stops working at once.
+
+**Nothing secret is copied into Jenkins.** The GitHub token (`github-token`) and the webhook
+secret (`github-webhook-secret`) are Vault credentials: Jenkins stores only their path in
+OpenBao and reads the value each time a checkout, scan or webhook needs it. A value changed
+with `make secret-set` is used right away, without a restart. The only secret stored in
+Jenkins (`credentials.xml`, encrypted with Jenkins' key) is the AppRole login itself, the
+"secret zero" every machine identity needs; its tokens expire after 15 minutes. Check:
+
+    docker exec gamehungry-jenkins-1 grep -E "<(id|path)>" /var/jenkins_home/credentials.xml
+
+**OpenBao must stay running and unsealed while Jenkins works**, not only at boot:
+- at boot, `CASC_STRICT_SECRET_RESOLUTION=true` aborts startup when a secret cannot be read,
+  instead of silently using empty strings (an empty admin password); `make jenkins` checks
+  first that OpenBao is unsealed and the three files exist;
+- at runtime, a sealed or stopped OpenBao makes checkouts and scans fail and webhooks get
+  HTTP 500 (the event is refused, never accepted unchecked). Unseal, then re-run the build or
+  wait for the next scan.
 
 ## Concepts
 

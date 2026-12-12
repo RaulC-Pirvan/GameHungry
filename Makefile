@@ -7,7 +7,7 @@ TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle secret-set bao
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set deploy-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -77,7 +77,7 @@ registry-ls: ## List the image tags in the local registry (localhost:5000)
 	@curl -fs http://localhost:5000/v2/gamehungry/tags/list || echo "no gamehungry images yet"
 
 openbao: ## Start OpenBao (http://localhost:8200); it starts sealed, then run make unseal
-	$(COMPOSE) --profile secrets up -d openbao
+	$(COMPOSE) --profile secrets up -d --build openbao
 	@echo "OpenBao: http://localhost:8200 (sealed after every start: make unseal)"
 
 unseal: ## Unseal OpenBao: asks for unseal keys (hidden input) until enough were given
@@ -94,6 +94,9 @@ openbao-snapshot: ## Back up OpenBao (Raft snapshot) into backups/; needs BAO_TO
 
 jenkins-approle: ## Create or rotate Jenkins' AppRole login (writes its Docker secrets); needs BAO_TOKEN (admin)
 	@./scripts/openbao-jenkins-approle.sh
+
+aws-engine: ## Set up OpenBao's AWS engine: 15-minute deploy credentials (after tf-apply); needs BAO_TOKEN
+	@./scripts/openbao-aws-engine.sh
 
 secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/github f=token (hidden prompt); needs BAO_TOKEN
 	@./scripts/openbao-set-secret.sh "$(p)" "$(f)"
@@ -126,6 +129,12 @@ publish-local: generate ## Generate the site and sync it to the local bucket in 
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
 	echo "Publishing dist/ to s3://$$bucket (Floci)" && \
 	$(AWS_LOCAL) s3 sync dist/ s3://$$bucket/ --delete
+
+deploy-local: generate ## Like publish-local, with 15-minute credentials from OpenBao; needs BAO_TOKEN
+	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
+	echo "Deploying dist/ to s3://$$bucket (Floci)" && \
+	./scripts/with-deploy-creds.sh aws --endpoint-url http://localhost:4566 --region eu-central-1 \
+		s3 sync dist/ s3://$$bucket/ --delete
 
 publish-local-dry: ## Show what publish-local would upload or delete, without doing it
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \

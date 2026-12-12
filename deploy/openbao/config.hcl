@@ -30,3 +30,13 @@ audit "file" "stdout" {
     file_path = "stdout"
   }
 }
+
+# External plugins (task 9.7), baked into the image by deploy/openbao/Dockerfile.
+# sha256sum is the binary's hash: OpenBao checks it before every run, so a swapped binary never starts.
+plugin_directory = "/openbao/plugins"
+
+plugin "secret" "aws" {
+  command   = "openbao-plugin-secrets-aws"
+  version   = "v0.3.3"
+  sha256sum = "2de810eadea3d5fb65fe055a1fdd2f13889056605502d467928ef4cacd458f2b"
+}

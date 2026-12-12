@@ -95,7 +95,10 @@ func (s *Site) ServeStatus(w http.ResponseWriter, status int, name string, p Pag
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status) // must come after headers are set, before the body
-	buf.WriteTo(w)
+	// The status is already sent, so a failed write (usually a client that left) can only be logged.
+	if _, err := buf.WriteTo(w); err != nil {
+		slog.Debug("write response failed", "page", name, "err", err)
+	}
 }
 
 // Static returns the CSS, fonts and JS, served under /static/.

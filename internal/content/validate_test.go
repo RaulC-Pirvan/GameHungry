@@ -67,8 +67,13 @@ func TestLoadReviewsNamesBadFile(t *testing.T) {
 
 	good := "---\ntitle: A\ngame: A\nplatforms: [PC]\nscore: 7\nverdict: ok\nstatus: draft\ndate: 2026-01-01\n---\nbody\n"
 	bad := "---\ntitle: B\ngame: B\nplatforms: [PC]\nscore: 11\nverdict: ok\nstatus: draft\ndate: 2026-01-01\n---\nbody\n"
-	os.WriteFile(filepath.Join(dir, "good.md"), []byte(good), 0o644)
-	os.WriteFile(filepath.Join(dir, "bad.md"), []byte(bad), 0o644)
+	// A failed setup must stop the test, or it could pass for the wrong reason.
+	if err := os.WriteFile(filepath.Join(dir, "good.md"), []byte(good), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bad.md"), []byte(bad), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	reviews, err := LoadReviews(dir)
 	if err == nil {

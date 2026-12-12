@@ -7,7 +7,7 @@ TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -90,3 +90,15 @@ publish-local: generate ## Generate the site and sync it to the local bucket in 
 publish-local-dry: ## Show what publish-local would upload or delete, without doing it
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
 	$(AWS_LOCAL) s3 sync dist/ s3://$$bucket/ --delete --dryrun
+
+# ---------- GitHub ----------
+
+RULESET := .github/rulesets/protect-main.json
+
+ruleset: ## Apply the main branch ruleset from Git to GitHub (needs gh with admin rights)
+	@id=$$(gh api repos/{owner}/{repo}/rulesets --jq '.[] | select(.name == "protect-main") | .id'); \
+	if [ -n "$$id" ]; then \
+		gh api --method PUT repos/{owner}/{repo}/rulesets/$$id --input $(RULESET) --jq '"updated ruleset " + .name'; \
+	else \
+		gh api --method POST repos/{owner}/{repo}/rulesets --input $(RULESET) --jq '"created ruleset " + .name'; \
+	fi

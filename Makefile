@@ -7,7 +7,7 @@ TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-import bao
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-import openbao-access bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -86,6 +86,9 @@ openbao-snapshot: ## Back up OpenBao (Raft snapshot) into backups/; needs BAO_TO
 
 openbao-import: ## One-time: copy secrets from .env and the floci AWS profile into OpenBao; needs BAO_TOKEN
 	@./scripts/openbao-import-env.sh
+
+openbao-access: ## Apply policies from deploy/openbao/policies, userpass and the admin user; needs BAO_TOKEN
+	@./scripts/openbao-apply-access.sh
 
 bao: ## Run a bao CLI command in OpenBao, e.g. make bao c="kv list secret" (token: export BAO_TOKEN)
 	@# -e BAO_TOKEN without a value passes the variable from your shell, if it is set.

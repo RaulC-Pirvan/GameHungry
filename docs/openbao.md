@@ -41,16 +41,15 @@ the password manager right away, never in the repo, `.env` or shell history. The
 
 ### Tokens on the CLI
 
-The container has no token. `make bao` passes `BAO_TOKEN` from your shell, so set it without
-leaving it in the shell history, and unset it when done:
+The container holds no token. `make bao` and the scripts take `BAO_TOKEN` from your shell.
+Day to day, log in as `admin` (see "Access" below); the token expires after 1 hour:
 
-    read -rs BAO_TOKEN && export BAO_TOKEN    # paste the token; nothing is shown
+    source scripts/bao-login.sh           # hidden password prompt, exports BAO_TOKEN
     make bao c="token lookup"
-    unset BAO_TOKEN
+    unset BAO_TOKEN                       # when done
 
-The root token can do everything. Use it only for the initial setup; once policies and an
-admin login exist (task 9.4), it is revoked and generated again only for emergencies
-(`bao operator generate-root`, which needs the unseal keys).
+To set a token by hand (for example the root token during setup), without leaving it in the
+shell history: `read -rs BAO_TOKEN && export BAO_TOKEN`, paste, Enter (nothing is shown).
 
 ### Backup
 
@@ -104,6 +103,48 @@ secret values replaced by `hmac-sha256:...`: who (token, policies), what (operat
 when. OpenBao only accepts audit devices declared in `config.hcl`, not through the API. It is
 fail-closed: if the audit device cannot write, OpenBao refuses requests. Docker rotates the
 log (5 files of 10 MB).
+
+## Access: policies and logins (task 9.4)
+
+Policies live in Git, one file per policy in `deploy/openbao/policies/` (the file name is the
+policy name). OpenBao denies everything that a policy does not allow.
+
+| Policy | For | Allows |
+|---|---|---|
+| `jenkins` | the Jenkins controller (AppRole, task 9.5) | `read` on `secret/data/jenkins/*` and `secret/data/ci/*`; nothing else |
+| `admin` | you, via `userpass` | secrets, policies, auth methods, engines, snapshots, capability checks |
+
+Kept out of `admin` on purpose, root only: restoring a snapshot, rotating the encryption key,
+raw storage access. Note that whoever writes policies or creates tokens can grant themselves
+more: `admin` is trusted. Unlike root it is a named identity (`userpass-admin` in the audit
+log) whose tokens expire and can be revoked.
+
+Apply after any change to a policy file (root the first time, admin afterwards):
+
+    make openbao-access
+
+It writes the policies, enables `userpass`, creates the `admin` user (password at a hidden
+prompt, min. 16 characters, stored only in the password manager; `RESET_ADMIN_PASSWORD=1` to
+change it) and prints the capabilities of a temporary `jenkins` token on a few paths.
+
+### Root token: revoked, generated only for emergencies
+
+After `admin` works, the initial root token is revoked (`make bao c="token revoke -self"` with
+the root token exported). `admin` cannot create root tokens. When root is really needed, or
+when no token works at all (admin password lost), use the unseal keys (break glass):
+
+1. In `deploy/openbao/config.hcl`, inside `listener "tcp"`, add
+   `disable_unauthed_generate_root_endpoints = false`
+2. `make openbao && make unseal`
+3. `source scripts/openbao-break-glass.sh` (unseal keys at a hidden prompt; exports `BAO_TOKEN`)
+4. Remove the line again, `make openbao && make unseal`
+5. Do what needs root, then `make bao c="token revoke -self"`
+
+Since OpenBao 2.5.3 the unauthenticated generate-root endpoints are closed by default
+(anyone could cancel a running attempt) and the CLI's `operator generate-root` needs a root
+token; the official advice is to open them only for the few minutes it takes. Recovery thus
+needs both access to this machine (to change the config) and the unseal keys. The keys are the
+last line: losing the admin password is fixable, losing the keys is not.
 
 ## Concepts
 

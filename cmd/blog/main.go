@@ -127,7 +127,7 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "ok")
+		_, _ = fmt.Fprintln(w, "ok") // nothing useful to do if the client is gone
 	})
 
 	// Catch-all: any GET no other route matched. The most specific pattern always wins,
@@ -245,7 +245,7 @@ func healthcheck(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // close error on a read-only body is not actionable
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("unhealthy: %s returned %d", *url, resp.StatusCode)

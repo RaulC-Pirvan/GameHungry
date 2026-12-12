@@ -65,7 +65,7 @@ func Generate(s *site.Site, contentDir, outDir string) (Result, error) {
 			return err
 		}
 		if err := s.Render(f, name, p); err != nil {
-			f.Close()
+			_ = f.Close() // the render error is the one worth returning
 			return fmt.Errorf("%s: %w", rel, err)
 		}
 		if err := f.Close(); err != nil { // Close can fail too (e.g. disk full)

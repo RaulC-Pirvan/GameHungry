@@ -49,3 +49,21 @@ One-time setup:
 
 Check: the smee channel page shows each delivery; GitHub shows them under the webhook's
 "Recent Deliveries"; `make logs s=smee` shows the forwards to Jenkins.
+
+## Local Docker registry
+
+Every green build of `main` pushes its scanned image to a local registry
+(`registry:3`, compose service `registry`, started by `make jenkins`):
+
+    registry:5000/gamehungry:<12-char commit>     # as Jenkins/dind push it
+    localhost:5000/gamehungry:<12-char commit>    # the same image, pulled from this machine
+
+- Only `main` is pushed: a PR build tests a temporary merge commit that never lands as such.
+- The tag is the commit, never `latest`; the build log also prints the image digest.
+- Plain HTTP and no authentication: reachable only from the compose network and
+  `127.0.0.1`. The dind daemon allows HTTP for it with `--insecure-registry=registry:5000`
+  (Docker allows HTTP only for localhost by default).
+- `make registry-ls` lists the tags.
+- Deleting is two steps: `DELETE /v2/<repo>/manifests/<digest>` removes the reference,
+  then `registry garbage-collect --delete-untagged /etc/distribution/config.yml`
+  (inside the container) frees the disk space.

@@ -1,7 +1,9 @@
 # Jenkins Configuration as Code (JCasC).
 # Jenkins reads this file on every start and configures itself from it.
-# Secrets come from OpenBao: ${secret/<path>/<field>} is read at startup through an AppRole login
-# (hashicorp-vault-plugin, connection settings in the CASC_VAULT_FILE Docker secret; see docs/openbao.md).
+# Secrets come from OpenBao (hashicorp-vault-plugin, AppRole; see docs/openbao.md):
+# - at boot, ${secret/<path>/<field>} is resolved through the CASC_VAULT_FILE Docker secret;
+# - at runtime, Vault credentials read their value from OpenBao each time a build or webhook uses
+#   them. Jenkins stores only paths, plus the AppRole login itself (${openbao_*} = /run/secrets files).
 
 jenkins:
   systemMessage: "GameHungry CI · configured as code, changes made in the UI are lost on restart"
@@ -37,6 +39,14 @@ jenkins:
     - "jenkins.diagnostics.ControllerExecutorsNoAgents"
 
 unclassified:
+  # Connection used by the Vault credentials below and by withVault in pipelines.
+  hashicorpVault:
+    configuration:
+      vaultUrl: "http://openbao:8200"
+      vaultCredentialId: "openbao-approle"
+      engineVersion: 2
+      timeout: 10              # seconds; fail fast when OpenBao is down or sealed
+
   location:
     url: "http://localhost:8090/" # used in links, e.g. in GitHub build statuses
 
@@ -51,20 +61,32 @@ credentials:
   system:
     domainCredentials:
       - credentials:
-          # Fine-grained GitHub token, GameHungry repo only (see .env.example for its permissions).
+          # The only stored secret: Jenkins' AppRole login. Tokens from it live 15 minutes.
+          - vaultAppRoleCredential:
+              scope: GLOBAL
+              id: "openbao-approle"
+              path: "approle"
+              roleId: "${openbao_role_id}"
+              secretId: "${openbao_secret_id}"
+              description: "OpenBao AppRole login (policy jenkins)"
+          # Fine-grained GitHub token, GameHungry repo only; value read from OpenBao on every use.
           # GitHub Branch Source expects it as username + password, with the token as the password.
-          - usernamePassword:
+          - vaultUsernamePasswordCredentialImpl:
               scope: GLOBAL
               id: "github-token"
-              username: "${secret/jenkins/github/username}"
-              password: "${secret/jenkins/github/token}"
-              description: "GitHub token for GameHungry (read code, write commit statuses)"
+              path: "secret/jenkins/github"
+              engineVersion: 2
+              usernameKey: "username"
+              passwordKey: "token"
+              description: "GitHub token for GameHungry (OpenBao secret/jenkins/github)"
           # Shared secret of the GitHub webhook; the same value is set in the repo's webhook settings.
-          - string:
+          - vaultStringCredentialImpl:
               scope: GLOBAL
               id: "github-webhook-secret"
-              secret: "${secret/jenkins/webhook/secret}"
-              description: "GitHub webhook secret (verifies event signatures)"
+              path: "secret/jenkins/webhook"
+              engineVersion: 2
+              vaultKey: "secret"
+              description: "GitHub webhook secret (OpenBao secret/jenkins/webhook)"
 
 jobs:
   # Job DSL script: creates the multibranch job on every start (idempotent).

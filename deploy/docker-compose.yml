@@ -83,9 +83,11 @@ services:
       context: ./jenkins
     image: gamehungry-jenkins:dev
     profiles: [ci]              # heavy (~1 GB RAM): not started by "make up"
-    # No .env: Jenkins reads its secrets from OpenBao at startup (task 9.5).
+    # No .env: Jenkins reads its secrets from OpenBao (tasks 9.5, 9.6). Files appear under /run/secrets/.
     secrets:
-      - casc_vault              # AppRole login for JCasC, mounted read-only at /run/secrets/casc_vault
+      - casc_vault              # AppRole login for JCasC at boot (admin password)
+      - openbao_role_id         # AppRole login for the runtime Vault credential (GitHub token, webhook)
+      - openbao_secret_id
     environment:
       CASC_VAULT_FILE: /run/secrets/casc_vault
       CASC_STRICT_SECRET_RESOLUTION: "true" # fail closed: abort boot instead of using empty secrets
@@ -209,8 +211,13 @@ services:
 # File-based secrets: bind-mounted read-only into /run/secrets/ of the services that list them;
 # unlike environment variables they do not show in "docker inspect".
 secrets:
+  # All written by "make jenkins-approle", git-ignored.
   casc_vault:
-    file: ./jenkins/secrets/casc-vault.properties # written by "make jenkins-approle", git-ignored
+    file: ./jenkins/secrets/casc-vault.properties
+  openbao_role_id:
+    file: ./jenkins/secrets/openbao-role-id
+  openbao_secret_id:
+    file: ./jenkins/secrets/openbao-secret-id
 
 # Named volumes: created and owned by Docker, survive "down" (but not "down -v").
 volumes:

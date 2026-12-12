@@ -2,7 +2,7 @@
 # Read-only, and only the values it needs. Nothing else is allowed: OpenBao denies by default.
 # Paths are API paths: for KV v2, "secret/data/..." holds the values (the CLI hides the "data/").
 
-# Jenkins' own configuration secrets, read by JCasC at startup (admin password, GitHub token, webhook secret).
+# Jenkins' own secrets: admin password (JCasC, at boot), GitHub token and webhook secret (Vault credentials, on use).
 path "secret/data/jenkins/*" {
   capabilities = ["read"]
 }

@@ -67,8 +67,9 @@ jenkins: openbao-ready ## Start Jenkins (http://localhost:8090), the webhook rel
 
 # Jenkins reads its secrets from OpenBao at startup: it needs the AppRole file and an unsealed OpenBao.
 openbao-ready:
-	@test -f deploy/jenkins/secrets/casc-vault.properties || \
-		{ echo "missing deploy/jenkins/secrets/casc-vault.properties: run make jenkins-approle"; exit 1; }
+	@for f in casc-vault.properties openbao-role-id openbao-secret-id; do \
+		test -f deploy/jenkins/secrets/$$f || \
+		{ echo "missing deploy/jenkins/secrets/$$f: run make jenkins-approle"; exit 1; }; done
 	@$(COMPOSE) exec -T openbao bao status >/dev/null 2>&1 || \
 		{ echo "OpenBao is not running or sealed: run make openbao && make unseal"; exit 1; }
 
@@ -91,7 +92,7 @@ openbao-snapshot: ## Back up OpenBao (Raft snapshot) into backups/; needs BAO_TO
 	$(COMPOSE) exec -T -e BAO_TOKEN openbao sh -c 'bao operator raft snapshot save /tmp/s.snap && cat /tmp/s.snap' > $$f.part \
 	&& mv $$f.part $$f && echo "saved $$f"
 
-jenkins-approle: ## Create or rotate Jenkins' AppRole login (writes its Docker secret); needs BAO_TOKEN (admin)
+jenkins-approle: ## Create or rotate Jenkins' AppRole login (writes its Docker secrets); needs BAO_TOKEN (admin)
 	@./scripts/openbao-jenkins-approle.sh
 
 secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/github f=token (hidden prompt); needs BAO_TOKEN

@@ -20,3 +20,13 @@ cluster_addr = "https://openbao:8201"
 
 # Web UI on http://localhost:8200/ui
 ui = true
+
+# Audit log: one JSON line per request and response, secret values replaced by HMACs.
+# OpenBao only allows audit devices in the config file, not through the API.
+# Written to stdout, so it ends up in "docker logs" (rotated by the compose logging options).
+# Fail-closed: if no audit device can write, OpenBao refuses requests rather than serving them unlogged.
+audit "file" "stdout" {
+  options {
+    file_path = "stdout"
+  }
+}

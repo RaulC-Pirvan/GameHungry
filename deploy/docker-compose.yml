@@ -161,6 +161,12 @@ services:
       - ./openbao/config.hcl:/openbao/config/config.hcl:ro
       - openbao-data:/openbao/file      # encrypted data; useless without the unseal keys
     restart: unless-stopped
+    # The audit log goes to stdout: cap the log files (Docker keeps them forever by default).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     healthcheck:
       # Exit code 0 = unsealed and ready, 2 = sealed or not initialized, 1 = error.
       # So "unhealthy" right after a restart means: waiting to be unsealed.

@@ -7,11 +7,11 @@ TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao bao
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
-		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[1m%-12s\033[0m %s\n", $$1, $$2}'
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[1m%-17s\033[0m %s\n", $$1, $$2}'
 
 # ---------- Go ----------
 
@@ -68,12 +68,25 @@ jenkins: ## Start Jenkins (http://localhost:8090), the webhook relay and the reg
 registry-ls: ## List the image tags in the local registry (localhost:5000)
 	@curl -fs http://localhost:5000/v2/gamehungry/tags/list || echo "no gamehungry images yet"
 
-openbao: ## Start OpenBao in dev mode (http://localhost:8200); data is lost on restart
+openbao: ## Start OpenBao (http://localhost:8200); it starts sealed, then run make unseal
 	$(COMPOSE) --profile secrets up -d openbao
-	@echo "OpenBao: http://localhost:8200 (token: BAO_DEV_ROOT_TOKEN_ID from .env)"
+	@echo "OpenBao: http://localhost:8200 (sealed after every start: make unseal)"
 
-bao: ## Run a bao CLI command in the OpenBao container, e.g. make bao c="kv list secret"
-	$(COMPOSE) exec openbao bao $(c)
+unseal: ## Unseal OpenBao: asks for unseal keys (hidden input) until enough were given
+	@# bao status exits with 2 while sealed; each key is typed at bao's hidden prompt, progress is shown.
+	$(COMPOSE) exec openbao sh -c 'while bao status >/dev/null 2>&1; [ $$? -eq 2 ]; do bao operator unseal || exit 1; done'
+
+openbao-snapshot: ## Back up OpenBao (Raft snapshot) into backups/; needs BAO_TOKEN exported
+	@# The CLI writes the snapshot inside the container (tmpfs), so it is streamed out with cat.
+	@# .part until it succeeds: a failed backup never looks like a good one.
+	@mkdir -p backups
+	@f=backups/openbao-$$(date +%Y%m%d-%H%M%S).snap; \
+	$(COMPOSE) exec -T -e BAO_TOKEN openbao sh -c 'bao operator raft snapshot save /tmp/s.snap && cat /tmp/s.snap' > $$f.part \
+	&& mv $$f.part $$f && echo "saved $$f"
+
+bao: ## Run a bao CLI command in OpenBao, e.g. make bao c="kv list secret" (token: export BAO_TOKEN)
+	@# -e BAO_TOKEN without a value passes the variable from your shell, if it is set.
+	$(COMPOSE) exec -e BAO_TOKEN openbao bao $(c)
 
 clean: ## Remove build outputs
 	rm -rf dist blog coverage.out coverage.html

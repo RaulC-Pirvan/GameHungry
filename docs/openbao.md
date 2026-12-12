@@ -4,26 +4,66 @@ Secrets manager for the local stack (phase 9). OpenBao is an open-source fork of
 HashiCorp Vault: same concepts, the CLI is `bao` instead of `vault`, and the API keeps
 Vault's names (for example the `X-Vault-Token` header).
 
-## Dev mode (task 9.1)
+## Running OpenBao (real mode, task 9.2)
 
     make openbao                          # start (compose profile "secrets"), http://localhost:8200
+    make unseal                           # after EVERY start: type unseal keys until unsealed
+    export BAO_TOKEN=...                  # a token, for the commands below (see "Tokens on the CLI")
     make bao c="status"                   # any bao command, run inside the container
     make logs s=openbao
 
-Dev mode is for learning only:
+- **Storage**: Raft (integrated storage) in the `openbao-data` volume. Everything in it is
+  encrypted; without the unseal keys the volume is useless to whoever copies it.
+- **Sealed on every start**: OpenBao knows where its data is, but not how to decrypt it.
+  Unsealing gives it the keys, in memory only. The healthcheck reports `unhealthy` while sealed.
+- **No TLS yet**: plain HTTP, reachable only from this machine (`127.0.0.1:8200`) and the
+  compose network. The unseal keys and tokens travel over it, so it must stay local.
+- **Web UI**: http://localhost:8200/ui (log in with a token).
 
-- **In-memory storage**: every secret is lost when the container restarts.
-- **Already initialized and unsealed**, with a single unseal key.
-- **Fixed root token** (`BAO_DEV_ROOT_TOKEN_ID` in `.env`); the CLI in the container is
-  logged in with it. Root can do everything, so it is never used like this in real mode.
-- **No TLS**: plain HTTP, reachable only from this machine (`127.0.0.1:8200`).
+### Seal and unseal, in short
 
-Real mode with persistent storage, `bao operator init` and unsealing comes in task 9.2.
+Data is encrypted with an encryption key, which is itself encrypted with the **root key**.
+`bao operator init` creates the root key and splits it with Shamir's secret sharing into
+N **unseal keys**; any T of them (the threshold) rebuild it. The defaults are 5 keys and a
+threshold of 3. Nobody, not even OpenBao, stores the root key: after a restart it has to be
+rebuilt from T unseal keys again. `bao operator seal` throws it away on purpose (emergency stop).
+
+### One-time initialization
+
+Run it yourself, in your own terminal; the output must not end up in any log or file:
+
+    make bao c="operator init"            # optional: -key-shares=N -key-threshold=T
+
+It prints the unseal keys and the **initial root token** exactly once. Save all of them in
+the password manager right away, never in the repo, `.env` or shell history. Then:
+
+    make unseal                           # T keys, one per hidden prompt
+
+### Tokens on the CLI
+
+The container has no token. `make bao` passes `BAO_TOKEN` from your shell, so set it without
+leaving it in the shell history, and unset it when done:
+
+    read -rs BAO_TOKEN && export BAO_TOKEN    # paste the token; nothing is shown
+    make bao c="token lookup"
+    unset BAO_TOKEN
+
+The root token can do everything. Use it only for the initial setup; once policies and an
+admin login exist (task 9.4), it is revoked and generated again only for emergencies
+(`bao operator generate-root`, which needs the unseal keys).
+
+### Backup
+
+    make openbao-snapshot                 # needs BAO_TOKEN exported; writes backups/openbao-<date>.snap
+
+A Raft snapshot holds all data and is encrypted like the volume: restoring it
+(`bao operator raft snapshot restore`) also needs the unseal keys. `backups/` is git-ignored.
 
 ## Concepts
 
-- **Secrets engine**: a plugin mounted at a path. Dev mode mounts KV version 2 at `secret/`.
-  `bao secrets list` shows the mounts.
+- **Secrets engine**: a plugin mounted at a path. In real mode none is mounted for secrets at
+  first; `bao secrets enable -path=secret kv-v2` adds KV version 2 (task 9.3). `bao secrets list`
+  shows the mounts.
 - **KV v2** keeps versions of every secret (10 by default) and separates data from metadata.
 - **Token**: every request carries one. Each token has policies and a TTL, can be renewed
   until its max TTL, and can be revoked at once (its child tokens are revoked with it).
@@ -53,7 +93,7 @@ KV v2 trap: the CLI path `secret/app` is `secret/data/app` (values) or
 
 API calls from this machine:
 
-    curl -sS -H "X-Vault-Token: $BAO_DEV_ROOT_TOKEN_ID" http://localhost:8200/v1/secret/data/app
+    curl -sS -H "X-Vault-Token: $BAO_TOKEN" http://localhost:8200/v1/secret/data/app
 
 Without a token, or with a token whose policies do not cover the path, the answer is
 `403 permission denied`.

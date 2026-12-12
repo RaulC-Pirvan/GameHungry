@@ -145,6 +145,32 @@ services:
       - docker-data:/var/lib/docker    # image cache for builds, kept between restarts
     restart: unless-stopped
 
+  # OpenBao in DEV MODE (task 9.1): in-memory storage, auto-unsealed, fixed root token.
+  # Everything is lost on restart. For learning only; real mode with storage comes in 9.2.
+  openbao:
+    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    profiles: [secrets]
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: ${BAO_DEV_ROOT_TOKEN_ID:-} # from .env; empty = random token, printed in the logs
+      BAO_API_ADDR: http://127.0.0.1:8200
+      # For the bao CLI inside the container (docker compose exec openbao bao ...):
+      BAO_ADDR: http://127.0.0.1:8200               # plain HTTP: dev mode has no TLS
+      BAO_TOKEN: ${BAO_DEV_ROOT_TOKEN_ID:-}         # dev only: the CLI is logged in as root
+    ports:
+      - "127.0.0.1:8200:8200"   # HTTP API and web UI, this machine only
+    restart: unless-stopped
+    healthcheck:
+      # Exit code 0 = unsealed and ready, 2 = sealed, 1 = error.
+      test: ["CMD", "bao", "status"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
   # Local Docker registry: Jenkins pushes the scanned image of every main build here,
   # tagged with the commit (registry:5000/gamehungry:<12-char sha>). Plain HTTP, no auth: local only.
   registry:

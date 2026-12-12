@@ -39,6 +39,13 @@ unclassified:
   location:
     url: "http://localhost:8090/" # used in links, e.g. in GitHub build statuses
 
+  # GitHub webhooks arrive on /github-webhook/ (relayed by smee, see infra/README.md).
+  # Events without a valid HMAC signature made with this secret are rejected.
+  gitHubPluginConfig:
+    hookSecretConfigs:
+      - credentialsId: "github-webhook-secret"
+        signatureAlgorithm: "SHA256" # X-Hub-Signature-256, GitHub's recommended header
+
 credentials:
   system:
     domainCredentials:
@@ -51,6 +58,12 @@ credentials:
               username: "RaulC-Pirvan"
               password: "${GITHUB_TOKEN}"
               description: "GitHub token for GameHungry (read code, write commit statuses)"
+          # Shared secret of the GitHub webhook; the same value is set in the repo's webhook settings.
+          - string:
+              scope: GLOBAL
+              id: "github-webhook-secret"
+              secret: "${GITHUB_WEBHOOK_SECRET}"
+              description: "GitHub webhook secret (verifies event signatures)"
 
 jobs:
   # Job DSL script: creates the multibranch job on every start (idempotent).
@@ -80,9 +93,9 @@ jobs:
           }
         }
 
-        // Scan GitHub every 5 minutes: finds new branches, PRs and commits (polling, task 8.8).
+        // Webhooks start builds within seconds; this scan is only a fallback for missed events.
         triggers {
-          periodicFolderTrigger { interval('5m') }
+          periodicFolderTrigger { interval('30m') }
         }
 
         // When a branch is deleted or a PR closed, keep only the last 10 old sub-jobs.

@@ -108,6 +108,27 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # GitHub webhook relay: pulls events from the smee.io channel and posts them to Jenkins.
+  # Outgoing connection only, so Jenkins stays unreachable from the internet.
+  smee:
+    build:
+      context: ./smee
+    image: gamehungry-smee:dev
+    profiles: [ci]
+    # Only the variables it needs, not the whole .env: this third-party npm client never sees the tokens.
+    environment:
+      SMEE_URL: ${SMEE_URL:-}   # from .env (Makefile passes --env-file); empty makes it exit with a clear error
+      # smee-client strips a trailing "/", and Jenkins answers /github-webhook with a redirect that
+      # turns the POST into a GET. The query string keeps the "/"; Jenkins ignores it.
+      SMEE_TARGET: http://jenkins:8080/github-webhook/?source=smee
+    depends_on:
+      - jenkins
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
   # Separate Docker daemon for builds (Docker-in-Docker). Build containers live here,
   # isolated from app/floci. Needs privileged mode: a conscious trade-off (see infra/README.md).
   docker:

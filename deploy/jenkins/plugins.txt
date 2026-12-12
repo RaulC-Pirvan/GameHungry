@@ -1,33 +1,6 @@
 # Jenkins plugins, installed at image build time by jenkins-plugin-cli.
 # One per line: <plugin-id> or <plugin-id>:<version>
 
-# Configuration as code: the whole Jenkins setup lives in YAML (task 8.2)
-configuration-as-code
-
-# Pipelines: Jenkinsfile, stages, the classic stage view
-workflow-aggregator
-pipeline-stage-view
-
-# Git and GitHub: checkout, multibranch jobs, PR status (tasks 8.5, 8.6, 8.9)
-git
-github-branch-source
-
-# Run pipeline steps inside Docker containers (task 8.4)
-docker-workflow
-
-# Inject credentials into steps without printing them
-credentials-binding
-
-# Nicer builds: timestamps in logs, clean workspace after each build
-timestamper
-ws-cleanup
-
-# Security: who can do what (configured in JCasC)
-matrix-auth
-
-# Jenkins plugins, installed at image build time by jenkins-plugin-cli.
-# One per line: <plugin-id> or <plugin-id>:<version>
-
 # Configuration as code: the whole Jenkins setup lives in YAML
 configuration-as-code
 # Jobs as code: lets JCasC create jobs from a Job DSL script
@@ -36,10 +9,14 @@ job-dsl
 # Pipelines: Jenkinsfile, stages, the classic stage view
 workflow-aggregator
 pipeline-stage-view
+# Modern pipeline view: graph of stages, with a separate log per stage (also for parallel ones)
+pipeline-graph-view
 
 # Git and GitHub: checkout, multibranch jobs, PR status
 git
 github-branch-source
+# GitHub webhooks: receives events on /github-webhook/ and checks their signature
+github
 
 # Run pipeline steps inside Docker containers
 docker-workflow
@@ -47,8 +24,9 @@ docker-workflow
 # Inject credentials into steps without printing them
 credentials-binding
 
-# Nicer builds: timestamps in logs, clean workspace after each build
+# Nicer builds: timestamps and ANSI colors in logs, clean workspace after each build
 timestamper
+ansicolor
 ws-cleanup
 
 # Security: who can do what (configured in JCasC)

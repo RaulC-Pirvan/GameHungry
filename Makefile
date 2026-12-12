@@ -1,6 +1,7 @@
 # GameHungry: common commands. Run "make" or "make help" to list them.
 
-COMPOSE := docker compose -f deploy/docker-compose.yml
+# --env-file: ${VAR} in the compose file comes from the root .env (when it exists).
+COMPOSE := docker compose $(if $(wildcard .env),--env-file .env) -f deploy/docker-compose.yml
 IMAGE   := gamehungry:dev
 TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
@@ -60,8 +61,8 @@ site: generate ## Generate the site and serve dist/ like production (http://loca
 	$(COMPOSE) --profile site up -d caddy
 	@echo "Production-like preview: http://localhost:8081"	
 
-jenkins: ## Start Jenkins (http://localhost:8090); first start takes ~1 minute
-	$(COMPOSE) --profile ci up -d --build jenkins
+jenkins: ## Start Jenkins (http://localhost:8090) and the webhook relay; first start takes ~1 minute
+	$(COMPOSE) --profile ci up -d --build jenkins smee
 	@echo "Jenkins: http://localhost:8090 (user: admin, password: from .env)"
 
 clean: ## Remove build outputs

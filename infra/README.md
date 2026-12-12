@@ -32,8 +32,9 @@ Jenkins is local-only, so the webhook goes through [smee.io](https://smee.io), a
 
 - No port is opened to the internet and no domain or account is needed. The channel URL
   never changes, so nothing has to be updated after a restart.
-- Every event is signed with `GITHUB_WEBHOOK_SECRET` (HMAC SHA-256); Jenkins rejects events
-  without a valid signature, so knowing the channel URL is not enough to trigger builds.
+- Every event is signed with the webhook secret (HMAC SHA-256, stored in OpenBao at
+  `secret/jenkins/webhook`); Jenkins rejects events without a valid signature, so knowing
+  the channel URL is not enough to trigger builds.
 - Trade-off: anyone with the channel URL can read the events. Acceptable for a public repo,
   whose events are public anyway.
 - Fallback: Jenkins also scans the repository every 30 minutes, in case an event is lost
@@ -42,9 +43,10 @@ Jenkins is local-only, so the webhook goes through [smee.io](https://smee.io), a
 One-time setup:
 
 1. Open https://smee.io/new and put the channel URL in `.env` as `SMEE_URL`.
-2. Generate a secret (`openssl rand -hex 32`) and put it in `.env` as `GITHUB_WEBHOOK_SECRET`.
+2. Generate a secret (`openssl rand -hex 32`) and store it in OpenBao:
+   `make secret-set p=jenkins/webhook f=secret` (see `docs/openbao.md`).
 3. GitHub repo → Settings → Webhooks → Add webhook: Payload URL = `SMEE_URL`, content type
-   `application/json`, Secret = `GITHUB_WEBHOOK_SECRET`, events: Pushes and Pull requests.
+   `application/json`, Secret = the same value, events: Pushes and Pull requests.
 4. `make jenkins` (rebuilds Jenkins and starts the relay).
 
 Check: the smee channel page shows each delivery; GitHub shows them under the webhook's

@@ -74,14 +74,8 @@ single stage. Policies (task 9.4) grant access per path, so the split matters. E
 records its consumer in `custom_metadata.used_by`. `SMEE_URL` stays in `.env`: it is not
 really secret (the webhook is signed) and the relay never talks to OpenBao.
 
-First import, from `.env` and the `floci` AWS profile (values go through stdin, never as
-command arguments, and are never printed):
-
-    read -rs BAO_TOKEN && export BAO_TOKEN
-    make openbao-import
-
-Until Jenkins reads from OpenBao (task 9.5), `.env` still feeds Jenkins: a changed value must
-be updated in both places. After 9.5 the values leave `.env` and OpenBao is the only source.
+The first values were imported once from `.env` (task 9.3). Since task 9.5 OpenBao is the only
+source: Jenkins reads them at startup and `.env` no longer holds them.
 
 ### Everyday KV operations
 
@@ -92,9 +86,11 @@ be updated in both places. After 9.5 the values leave `.env` and OpenBao is the 
     make bao c="kv delete secret/ci/aws-local"                     # soft delete: "kv undelete" brings it back
     make bao c="kv destroy -versions=1 secret/ci/aws-local"        # permanent, for leaked values
 
-Rotating a value: write the new one with stdin (`printf %s "$NEW" | ... kv patch ... token=-`
-inside the container, as `scripts/openbao-import-env.sh` does), never as `key=value` on the
-command line, which ends up in the shell history and the process list.
+Rotating a value (admin token exported): the new value is typed at a hidden prompt and sent
+through stdin, never as `key=value` on the command line, which ends up in the shell history
+and the process list. `kv patch` keeps the other fields of the secret.
+
+    make secret-set p=jenkins/github f=token     # then "make jenkins" so JCasC reads it
 
 ### Audit log
 
@@ -146,10 +142,34 @@ token; the official advice is to open them only for the few minutes it takes. Re
 needs both access to this machine (to change the config) and the unseal keys. The keys are the
 last line: losing the admin password is fixable, losing the keys is not.
 
+## Jenkins login: AppRole (task 9.5)
+
+Jenkins logs in with AppRole, the auth method meant for machines: a **role ID** (like a
+user name, not secret) plus a **secret ID** (like a password). The login returns a `service`
+token with the `jenkins` policy, valid 15 minutes and renewable up to 1 hour; the
+`hashicorp-vault-plugin` logs in again when it expires. The secret ID itself does not expire.
+
+    source scripts/bao-login.sh     # admin token
+    make jenkins-approle            # role + new secret ID, old secret IDs destroyed
+    make jenkins                    # recreate Jenkins so it uses the new secret ID
+
+`make jenkins-approle` writes `deploy/jenkins/secrets/casc-vault.properties` (git-ignored,
+mode 600). Compose mounts it as a Docker secret at `/run/secrets/casc_vault` and points
+`CASC_VAULT_FILE` at it: URL, role ID, secret ID, KV version and the three paths JCasC reads.
+`jenkins.yaml` refers to values by full path, e.g. `${secret/jenkins/github/token}`. Run it
+again to rotate the secret ID (e.g. after a leak): the old one stops working at once.
+
+Startup dependency: JCasC reads secrets only while Jenkins boots, so OpenBao must be running
+and unsealed first. `make jenkins` checks that (and that the properties file exists) and
+stops with a hint otherwise. `CASC_STRICT_SECRET_RESOLUTION=true` makes Jenkins **fail
+closed**: if a secret cannot be read (OpenBao sealed, secret ID revoked), boot aborts instead
+of silently using empty strings, which would mean an empty admin password or webhook secret.
+Running builds do not need OpenBao; only a restart does.
+
 ## Concepts
 
-- **Secrets engine**: a plugin mounted at a path. Here KV version 2 at `secret/` (enabled by
-  `make openbao-import`). `bao secrets list` shows the mounts.
+- **Secrets engine**: a plugin mounted at a path. Here KV version 2 at `secret/` (enabled in
+  task 9.3). `bao secrets list` shows the mounts.
 - **KV v2** keeps versions of every secret (10 by default) and separates data from metadata.
 - **Token**: every request carries one. Each token has policies and a TTL, can be renewed
   until its max TTL, and can be revoked at once (its child tokens are revoked with it).

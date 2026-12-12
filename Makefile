@@ -7,7 +7,7 @@ TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-import openbao-access bao
+.PHONY: help run test cover lint build image image-check up down logs ps generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle secret-set bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -61,9 +61,16 @@ site: generate ## Generate the site and serve dist/ like production (http://loca
 	$(COMPOSE) --profile site up -d caddy
 	@echo "Production-like preview: http://localhost:8081"	
 
-jenkins: ## Start Jenkins (http://localhost:8090), the webhook relay and the registry; first start takes ~1 minute
+jenkins: openbao-ready ## Start Jenkins (http://localhost:8090), the webhook relay and the registry; first start takes ~1 minute
 	$(COMPOSE) --profile ci up -d --build jenkins smee registry
-	@echo "Jenkins: http://localhost:8090 (user: admin, password: from .env)"
+	@echo "Jenkins: http://localhost:8090 (user: admin, password: secret/jenkins/admin in OpenBao)"
+
+# Jenkins reads its secrets from OpenBao at startup: it needs the AppRole file and an unsealed OpenBao.
+openbao-ready:
+	@test -f deploy/jenkins/secrets/casc-vault.properties || \
+		{ echo "missing deploy/jenkins/secrets/casc-vault.properties: run make jenkins-approle"; exit 1; }
+	@$(COMPOSE) exec -T openbao bao status >/dev/null 2>&1 || \
+		{ echo "OpenBao is not running or sealed: run make openbao && make unseal"; exit 1; }
 
 registry-ls: ## List the image tags in the local registry (localhost:5000)
 	@curl -fs http://localhost:5000/v2/gamehungry/tags/list || echo "no gamehungry images yet"
@@ -84,8 +91,11 @@ openbao-snapshot: ## Back up OpenBao (Raft snapshot) into backups/; needs BAO_TO
 	$(COMPOSE) exec -T -e BAO_TOKEN openbao sh -c 'bao operator raft snapshot save /tmp/s.snap && cat /tmp/s.snap' > $$f.part \
 	&& mv $$f.part $$f && echo "saved $$f"
 
-openbao-import: ## One-time: copy secrets from .env and the floci AWS profile into OpenBao; needs BAO_TOKEN
-	@./scripts/openbao-import-env.sh
+jenkins-approle: ## Create or rotate Jenkins' AppRole login (writes its Docker secret); needs BAO_TOKEN (admin)
+	@./scripts/openbao-jenkins-approle.sh
+
+secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/github f=token (hidden prompt); needs BAO_TOKEN
+	@./scripts/openbao-set-secret.sh "$(p)" "$(f)"
 
 openbao-access: ## Apply policies from deploy/openbao/policies, userpass and the admin user; needs BAO_TOKEN
 	@./scripts/openbao-apply-access.sh

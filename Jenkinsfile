@@ -1,10 +1,29 @@
 // CI pipeline for GameHungry. Runs for every branch and pull request.
 // Checks run in pinned tool containers; the image is built and scanned on the agent.
+
+// Colored label before each tool's output (ANSI: bold text on a background color).
+// Red, yellow and green backgrounds are kept for the final result: failure, unstable, success.
+def banner(String text, String style) {
+  echo "\u001B[${style}m ${text} \u001B[0m"
+}
+
+// One style per tool, so its output is easy to find in the log.
+// No "def": a script-level binding, visible inside the pipeline block.
+STYLE = [
+  go:        '1;37;44',  // gofmt, go vet, golangci-lint: white on blue
+  test:      '1;30;46',  // go test: black on cyan
+  terraform: '1;37;45',  // white on magenta
+  gitleaks:  '1;37;100', // white on grey
+  trivy:     '1;30;47',  // black on white
+  docker:    '1;37;104', // white on bright blue
+]
+
 pipeline {
   agent any
 
   options {
     skipDefaultCheckout()                          // we check out in our own stage
+    ansiColor('xterm')                             // render ANSI color codes instead of printing them
     timestamps()                                   // time on every log line
     timeout(time: 20, unit: 'MINUTES')             // a stuck build fails instead of hanging forever
     disableConcurrentBuilds()                      // one build per branch at a time
@@ -47,12 +66,18 @@ pipeline {
             }
           }
           steps {
+            banner('gofmt', STYLE.go)
             sh '''
               unformatted=$(gofmt -l cmd internal web)
-              if [ -n "$unformatted" ]; then echo "Not gofmt-ed:"; echo "$unformatted"; exit 1; fi
+              if [ -n "$unformatted" ]; then
+                printf '\\033[1;31mNot gofmt-ed:\\033[0m\\n%s\\n' "$unformatted"
+                exit 1
+              fi
             '''
+            banner('go vet', STYLE.go)
             sh 'go vet ./...'
-            sh 'golangci-lint run --timeout 5m ./...'
+            banner('golangci-lint', STYLE.go)
+            sh 'golangci-lint run --color always --timeout 5m ./...'
           }
         }
 
@@ -64,7 +89,12 @@ pipeline {
             }
           }
           steps {
-            sh 'go test -covermode=atomic -coverprofile=coverage.out ./...'
+            banner('go test', STYLE.test)
+            // pipefail: the step fails when go test fails, not only when the colorizer does.
+            sh '''
+              set -o pipefail
+              go test -covermode=atomic -coverprofile=coverage.out ./... 2>&1 | sh scripts/ci-colorize.sh
+            '''
             sh 'go tool cover -func=coverage.out | tail -n 1'   // total coverage in the log
             sh 'go tool cover -html=coverage.out -o coverage.html'
           }
@@ -84,6 +114,7 @@ pipeline {
             }
           }
           steps {
+            banner('terraform', STYLE.terraform)
             sh 'terraform fmt -check -recursive -diff infra'
             sh 'terraform -chdir=infra/envs/local init -backend=false -input=false'
             sh 'terraform -chdir=infra/envs/local validate'
@@ -99,6 +130,7 @@ pipeline {
             }
           }
           steps {
+            banner('gitleaks', STYLE.gitleaks)
             // Scans the whole Git history; --redact keeps found secrets out of the log.
             sh 'gitleaks git --redact --no-banner --verbose .'
           }
@@ -113,11 +145,14 @@ pipeline {
             }
           }
           steps {
+            banner('trivy fs', STYLE.trivy)
             // Known vulnerabilities in go.mod dependencies (and the Go version it declares).
+            // trivy has no color without a terminal, so the colorizer marks severities.
             sh '''
+              set -o pipefail
               trivy fs --cache-dir "$CACHE/trivy" --scanners vuln \
                 --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-                --skip-dirs .cache --skip-dirs '**/.terraform' .
+                --skip-dirs .cache --skip-dirs '**/.terraform' . 2>&1 | sh scripts/ci-colorize.sh
             '''
           }
         }
@@ -126,6 +161,7 @@ pipeline {
 
     stage('Build image') {
       steps {
+        banner('docker build', STYLE.docker)
         // Runs on the agent: the docker CLI talks to the dind daemon.
         sh 'docker build --label org.opencontainers.image.revision="$GIT_COMMIT" -t "$IMAGE_TAG" .'
         sh 'docker save -o image.tar "$IMAGE_TAG"'
@@ -141,10 +177,12 @@ pipeline {
         }
       }
       steps {
+        banner('trivy image', STYLE.trivy)
         // Scans the saved tarball: OS packages of the base image and the Go binary.
         sh '''
+          set -o pipefail
           trivy image --input image.tar --cache-dir "$CACHE/trivy" --scanners vuln \
-            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 2>&1 | sh scripts/ci-colorize.sh
         '''
       }
     }
@@ -155,5 +193,9 @@ pipeline {
       sh 'docker rmi "$IMAGE_TAG" || true'         // do not fill the dind disk with build images
       cleanWs()
     }
+    // Final result as a colored line at the end of the log.
+    success  { banner('PIPELINE PASSED', '1;37;42') }
+    unstable { banner('PIPELINE UNSTABLE', '1;30;43') }
+    failure  { banner('PIPELINE FAILED', '1;37;41') }
   }
 }

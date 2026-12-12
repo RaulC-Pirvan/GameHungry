@@ -28,6 +28,9 @@ N **unseal keys**; any T of them (the threshold) rebuild it. The defaults are 5 
 threshold of 3. Nobody, not even OpenBao, stores the root key: after a restart it has to be
 rebuilt from T unseal keys again. `bao operator seal` throws it away on purpose (emergency stop).
 
+After every PC or Docker restart, follow the runbook: [runbooks/restart.md](runbooks/restart.md)
+(`make status`, then `make unseal`).
+
 ### One-time initialization
 
 Run it yourself, in your own terminal; the output must not end up in any log or file:

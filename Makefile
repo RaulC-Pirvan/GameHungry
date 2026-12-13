@@ -8,7 +8,7 @@ AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set deploy-local smoke-local bao
+.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set deploy-local smoke-local deploys-local rollback-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -145,6 +145,20 @@ deploy-local: generate ## Like publish-local, with 15-minute credentials from Op
 
 smoke-local: ## Smoke test the local CDN in Floci: main pages, feeds and assets must answer as expected
 	@./scripts/smoke-test.sh http://localhost:4566 $$($(TF_LOCAL) output -raw cdn_domain_name)
+
+deploys-local: ## Deploy history of the local site (each deploy rewrites index.html): pick a time to roll back to
+	@$(AWS_LOCAL) s3api list-object-versions --bucket $$($(TF_LOCAL) output -raw site_bucket_name) \
+		--prefix index.html --output text \
+		--query 'reverse(sort_by(Versions[?Key==`index.html`], &LastModified))[:15].[LastModified, IsLatest]' \
+		| awk '{ print "  " $$1 ($$2 == "True" ? "   <- live now" : "") }'
+
+rollback-local: ## Restore the local site to time T (UTC): make rollback-local T=2026-12-13T08:45:00Z [APPLY=1]; needs BAO_TOKEN
+	@test -n "$(T)" || { echo "usage: make rollback-local T=<UTC time from make deploys-local> [APPLY=1]"; exit 1; }
+	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
+	./scripts/with-deploy-creds.sh env AWS="aws --endpoint-url http://localhost:4566 --region eu-central-1" \
+		sh -c './scripts/s3-restore.sh "$$1" "$$2" $$3 && { [ -z "$$3" ] || ./scripts/cdn-invalidate.sh "$$4"; }' \
+		_ $$bucket "$(T)" "$(if $(APPLY),--apply)" $(CDN_LOCAL)
+	@$(if $(APPLY),$(MAKE) --no-print-directory smoke-local)
 
 publish-local-dry: ## Show what publish-local would upload or delete, without doing it
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \

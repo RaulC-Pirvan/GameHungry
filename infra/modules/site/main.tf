@@ -18,6 +18,25 @@ resource "aws_s3_bucket_versioning" "site" {
   }
 }
 
+# Old versions are the rollback window (task 10.6): kept 30 days, and the 10 newest always,
+# then deleted, so storage does not grow forever (every deploy re-uploads every file).
+resource "aws_s3_bucket_lifecycle_configuration" "site" {
+  bucket = aws_s3_bucket.site.id
+
+  rule {
+    id     = "expire-old-versions"
+    status = "Enabled"
+    filter {} # the whole bucket
+
+    noncurrent_version_expiration {
+      noncurrent_days           = 30
+      newer_noncurrent_versions = 10
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.site] # lifecycle rules for versions need versioning on
+}
+
 # Never public: only CloudFront will read it (phase 14).
 resource "aws_s3_bucket_public_access_block" "site" {
   bucket = aws_s3_bucket.site.id

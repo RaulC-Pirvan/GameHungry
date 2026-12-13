@@ -63,6 +63,11 @@ check /feed.xml 200 '' "$PAGE" '<rss'
 check /robots.txt 200 text/plain "$PAGE" 'Sitemap'
 
 # 3. Assets the home page links (versioned URLs), and the fonts the stylesheet loads.
+# A home page that links no stylesheet is broken even if it answers 200 (and would skip these checks).
+if ! grep -qE '/static/style\.css\?v=[0-9a-f]+' "$tmp/home.html"; then
+  printf '  \033[31mFAIL\033[0m  ---  /: links no versioned /static/style.css\n'
+  failed=1
+fi
 for a in $(grep -oE '/static/[^"?]+\?v=[0-9a-f]+' "$tmp/home.html" | sort -u); do
   check "$a" 200 '' "$ASSET"
   case "$a" in

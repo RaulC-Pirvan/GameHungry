@@ -100,3 +100,18 @@ until every edge location dropped its copy (task 10.4):
   Cache-Control says and keys on the query string, so `style.css?v=<new hash>` is a new object.
   (The usual `CachingOptimized` ignores query strings and would serve the old CSS.)
 - The deploy role may invalidate only this distribution; it may list distributions to find it.
+
+## Smoke test after a deploy
+
+`scripts/smoke-test.sh` requests the site through the CDN like a visitor, with no credentials, and
+fails the build if anything is off (task 10.5). It runs as the last Publish stage and at the end of
+`make publish-local` / `make deploy-local` (alone: `make smoke-local`).
+
+- Pages: `/` and every URL in `sitemap.xml` (new reviews are covered automatically): 200,
+  `text/html`, a `<title>`, the 5-minute cache.
+- Feeds: `sitemap.xml`, `feed.xml`, `robots.txt`.
+- Assets: the versioned CSS and JS the home page links, and the fonts the CSS loads: 200, `immutable`.
+- A path that does not exist must be a 404: a CDN answering 200 to everything would hide missing pages.
+- Floci serves the distribution when the `Host` header names it (`http://floci:4566` +
+  `Host: <id>.cloudfront.net`). On AWS the script gets `https://<domain>` and no Host.
+- Retries only network errors and 5xx, for edges still refreshing right after the invalidation.

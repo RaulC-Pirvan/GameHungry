@@ -224,6 +224,7 @@ pipeline {
         SITE_URL    = 'http://localhost:8081'   // public URL for sitemap, RSS, link previews; the real domain in phase 13
         SITE_BUCKET = 'gamehungry-local-site'   // terraform output site_bucket_name (infra/envs/local)
         CDN_NAME    = 'gamehungry-local-site'   // comment of the CloudFront distribution (infra/modules/cdn)
+        CDN_ORIGIN  = 'http://floci:4566'       // Floci serves the CDN when the Host header names it; on AWS: https://<domain>, no Host
       }
       stages {
         stage('Generate site') {
@@ -287,7 +288,28 @@ pipeline {
               banner('cloudfront invalidation', STYLE.publish)
               // Drop the CDN's copies of the old pages and wait until every edge did (task 10.4).
               sh 'CALLER_REF="$BUILD_TAG" sh scripts/cdn-invalidate.sh "$CDN_NAME"'
+              // The smoke test runs without credentials, so hand it the CDN's host name in a file.
+              sh '''
+                aws cloudfront list-distributions --output text \
+                  --query "DistributionList.Items[?Comment=='$CDN_NAME'].DomainName | [0]" > cdn-domain.txt
+              '''
             }
+          }
+        }
+
+        stage('Smoke test') {
+          agent {
+            docker {
+              image 'curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c'
+              args '--entrypoint= --network host'  // same reason as Deploy: reach floci:4566
+              reuseNode true
+            }
+          }
+          steps {
+            banner('smoke test', STYLE.publish)
+            // Like a visitor, through the CDN and with no credentials: pages, feeds and assets must
+            // answer 200 with the right type and cache, a missing page 404. Any miss fails the build.
+            sh 'sh scripts/smoke-test.sh "$CDN_ORIGIN" "$(cat cdn-domain.txt)"'
           }
         }
       }

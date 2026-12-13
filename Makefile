@@ -8,7 +8,7 @@ AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set deploy-local bao
+.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set deploy-local smoke-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -134,12 +134,17 @@ publish-local: generate ## Generate the site and sync it to the local bucket in 
 	echo "Publishing dist/ to s3://$$bucket (Floci)" && \
 	AWS="$(AWS_LOCAL)" ./scripts/s3-publish.sh dist $$bucket && \
 	AWS="$(AWS_LOCAL)" ./scripts/cdn-invalidate.sh $(CDN_LOCAL)
+	@$(MAKE) --no-print-directory smoke-local
 
 deploy-local: generate ## Like publish-local, with 15-minute credentials from OpenBao; needs BAO_TOKEN
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
 	echo "Deploying dist/ to s3://$$bucket (Floci)" && \
 	./scripts/with-deploy-creds.sh env AWS="aws --endpoint-url http://localhost:4566 --region eu-central-1" \
 		sh -c './scripts/s3-publish.sh dist "$$1" && ./scripts/cdn-invalidate.sh "$$2"' _ $$bucket $(CDN_LOCAL)
+	@$(MAKE) --no-print-directory smoke-local
+
+smoke-local: ## Smoke test the local CDN in Floci: main pages, feeds and assets must answer as expected
+	@./scripts/smoke-test.sh http://localhost:4566 $$($(TF_LOCAL) output -raw cdn_domain_name)
 
 publish-local-dry: ## Show what publish-local would upload or delete, without doing it
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \

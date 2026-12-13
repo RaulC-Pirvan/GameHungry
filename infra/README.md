@@ -23,6 +23,10 @@ not the host's Docker socket.
   local-only and runs only this repository's pipelines.
 - Rejected: mounting /var/run/docker.sock, which gives every pipeline root-level
   control of the host.
+- Networking: containers started by dind live on dind's own bridge network and can't
+  resolve compose services. A stage that must reach one (the Deploy stage talks to
+  `floci:4566`) runs with `--network host`, i.e. in the dind container's network, which
+  is on the compose network.
 ## CI triggers: GitHub webhook via smee.io
 
 GitHub sends a webhook on every push and pull request; builds start within seconds.

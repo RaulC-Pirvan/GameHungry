@@ -221,23 +221,70 @@ pipeline {
         branch 'main'
       }
       environment {
-        SITE_URL = 'http://localhost:8081' // public URL for sitemap, RSS, link previews; the real domain in phase 13
+        SITE_URL    = 'http://localhost:8081'   // public URL for sitemap, RSS, link previews; the real domain in phase 13
+        SITE_BUCKET = 'gamehungry-local-site'   // terraform output site_bucket_name (infra/envs/local)
       }
-      steps {
-        banner('generate site', STYLE.publish)
-        // Built by the image that was just scanned and pushed: what was tested is what gets published.
-        // Same flags as "make generate": our UID (cleanWs can delete dist/), read-only container.
-        sh '''
-          mkdir -p dist
-          docker run --rm --user "$(id -u):$(id -g)" --read-only \
-            -v "$WORKSPACE/content:/srv/content:ro" -v "$WORKSPACE/dist:/srv/dist" \
-            "$IMAGE_TAG" generate -base-url "$SITE_URL"
-          echo "Site: $(find dist -type f | wc -l) files, $(du -sh dist | cut -f1)"
-        '''
-        // Kept with the build: shows what each main build published (and a copy to roll back to).
-        sh 'tar -czf site.tar.gz -C dist .'
-        archiveArtifacts artifacts: 'site.tar.gz', fingerprint: true
-        // Upload: credentials from OpenBao (task 10.2), s3 sync with Cache-Control (task 10.3).
+      stages {
+        stage('Generate site') {
+          steps {
+            banner('generate site', STYLE.publish)
+            // Built by the image that was just scanned and pushed: what was tested is what gets published.
+            // Same flags as "make generate": our UID (cleanWs can delete dist/), read-only container.
+            sh '''
+              mkdir -p dist
+              docker run --rm --user "$(id -u):$(id -g)" --read-only \
+                -v "$WORKSPACE/content:/srv/content:ro" -v "$WORKSPACE/dist:/srv/dist" \
+                "$IMAGE_TAG" generate -base-url "$SITE_URL"
+              echo "Site: $(find dist -type f | wc -l) files, $(du -sh dist | cut -f1)"
+            '''
+            // Kept with the build: shows what each main build published (and a copy to roll back to).
+            sh 'tar -czf site.tar.gz -C dist .'
+            archiveArtifacts artifacts: 'site.tar.gz', fingerprint: true
+          }
+        }
+
+        stage('Deploy') {
+          agent {
+            docker {
+              image 'amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd'
+              // Entrypoint is aws; Jenkins needs a shell. Host network = the dind container's network,
+              // which is on the compose network and resolves "floci" (the default bridge does not).
+              args '--entrypoint= --network host'
+              reuseNode true
+            }
+          }
+          environment {
+            AWS_REGION       = 'eu-central-1'
+            AWS_ENDPOINT_URL = 'http://floci:4566' // Floci; removed for the real account (phase 13)
+            HOME             = "${env.WORKSPACE}/.cache/aws-home" // the CLI wants a writable HOME for its cache
+          }
+          steps {
+            banner('deploy credentials', STYLE.publish)
+            // No key in Jenkins or in this file: OpenBao issues new 15-minute keys for this stage only
+            // (AWS engine, role "deploy"; Jenkins logs in with AppRole). Their values are masked in the log.
+            withVault(vaultSecrets: [[
+              path: 'aws/creds/deploy',
+              engineVersion: 1,                    // not KV: read the path as it is, no "data/" inserted
+              secretValues: [
+                [envVar: 'AWS_ACCESS_KEY_ID',     vaultKey: 'access_key'],
+                [envVar: 'AWS_SECRET_ACCESS_KEY', vaultKey: 'secret_key'],
+                [envVar: 'AWS_SESSION_TOKEN',     vaultKey: 'session_token'],
+              ],
+            ]]) {
+              // Proves who we are before touching anything: must be the assumed deploy role.
+              sh '''
+                identity=$(aws sts get-caller-identity --query Arn --output text)
+                echo "Deploying as $identity"
+                case "$identity" in
+                  *:assumed-role/*-deploy/*) ;;
+                  *) echo "not the deploy role, refusing to deploy"; exit 1 ;;
+                esac
+                aws s3 ls "s3://$SITE_BUCKET" --summarize | tail -n 2   # bucket reachable with these keys
+              '''
+              // s3 sync of dist/ with Cache-Control: task 10.3.
+            }
+          }
+        }
       }
     }
   }

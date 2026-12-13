@@ -7,16 +7,11 @@ path "secret/data/jenkins/*" {
   capabilities = ["read"]
 }
 
-# Build-stage secrets, read by the pipeline inside a single stage (e.g. AWS credentials for publishing).
-path "secret/data/ci/*" {
-  capabilities = ["read"]
-}
-
-# 15-minute AWS credentials for a deploy (task 9.7), issued fresh on every read.
+# 15-minute AWS credentials for the pipeline's Publish stage (tasks 9.7, 10.2), new on every read.
 path "aws/creds/deploy" {
   capabilities = ["read"]
 }
 
-# Not granted on purpose: list (Jenkins knows the exact paths), metadata and old versions,
+# Not granted on purpose: secret/ci/* (no static build keys since task 10.2), list (Jenkins knows the exact paths), metadata and old versions,
 # any write, and everything under sys/. Token self-management (lookup, renew, revoke itself)
 # comes from the built-in "default" policy.

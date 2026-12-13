@@ -51,8 +51,8 @@ fi
 # Needs a token that may create tokens and read sys/capabilities (root or admin); skipped otherwise.
 if tmp=$(bao token create -policy=jenkins -ttl=2m -field=token 2>/dev/null); then
   echo "jenkins policy check (capabilities of a temporary token):"
-  for path in secret/data/jenkins/github secret/data/ci/aws-local secret/metadata/jenkins/github \
-              secret/data/other sys/mounts sys/policies/acl/jenkins; do
+  for path in secret/data/jenkins/github aws/creds/deploy aws/config/root secret/data/ci/aws-local \
+              secret/metadata/jenkins/github secret/data/other sys/mounts sys/policies/acl/jenkins; do
     printf '  %-34s %s\n' "$path" "$(bao token capabilities "$tmp" "$path")"
   done
   bao token revoke "$tmp" >/dev/null

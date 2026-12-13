@@ -70,10 +70,10 @@ KV version 2 is mounted at `secret/`. Layout:
 | `secret/jenkins/admin` | `password` | Jenkins (JCasC), at startup |
 | `secret/jenkins/github` | `username`, `token` | Jenkins, on every use: checkout, scans, commit statuses |
 | `secret/jenkins/webhook` | `secret` | Jenkins, on every webhook: signature check |
-| `secret/ci/aws-local` | `access_key_id`, `secret_access_key`, `region` | legacy static Floci keys; deploys use `aws/creds/deploy` (task 9.7) |
 
-`jenkins/` holds Jenkins' own configuration secrets, `ci/` the secrets a build asks for in a
-single stage. Policies (task 9.4) grant access per path, so the split matters. Each secret
+`jenkins/` holds Jenkins' own configuration secrets. Builds keep no static keys in KV: the deploy
+gets temporary AWS keys from the AWS engine (`aws/creds/deploy`, task 9.7). Policies (task 9.4)
+grant access per path, so the layout matters. Each secret
 records its consumer in `custom_metadata.used_by`. `SMEE_URL` stays in `.env`: it is not
 really secret (the webhook is signed) and the relay never talks to OpenBao.
 
@@ -86,8 +86,8 @@ source: Jenkins reads them at startup and `.env` no longer holds them.
     make bao c="kv metadata get secret/jenkins/github"             # versions, custom metadata
     make bao c="kv get -field=username secret/jenkins/github"      # one field
     make bao c="kv rollback -version=1 secret/jenkins/github"      # restore an old version as the newest
-    make bao c="kv delete secret/ci/aws-local"                     # soft delete: "kv undelete" brings it back
-    make bao c="kv destroy -versions=1 secret/ci/aws-local"        # permanent, for leaked values
+    make bao c="kv delete secret/jenkins/webhook"                  # soft delete: "kv undelete" brings it back
+    make bao c="kv destroy -versions=1 secret/jenkins/webhook"     # permanent, for leaked values
 
 Rotating a value (admin token exported): the new value is typed at a hidden prompt and sent
 through stdin, never as `key=value` on the command line, which ends up in the shell history
@@ -112,7 +112,7 @@ policy name). OpenBao denies everything that a policy does not allow.
 
 | Policy | For | Allows |
 |---|---|---|
-| `jenkins` | the Jenkins controller (AppRole, task 9.5) | `read` on `secret/data/jenkins/*` and `secret/data/ci/*`; nothing else |
+| `jenkins` | the Jenkins controller (AppRole, task 9.5) | `read` on `secret/data/jenkins/*` and `aws/creds/deploy`; nothing else |
 | `admin` | you, via `userpass` | secrets, policies, auth methods, engines, snapshots, capability checks |
 
 Kept out of `admin` on purpose, root only: restoring a snapshot, rotating the encryption key,
@@ -210,7 +210,9 @@ Setup, once (and again after recreating the IAM user, with `NEW_ROOT_KEY=1`):
 
 Use: `make deploy-local` publishes `dist/` to the Floci bucket with temporary keys
 (`scripts/with-deploy-creds.sh` runs any command with them, without printing them). The
-`jenkins` policy may read `aws/creds/deploy` for CI deploys, but not the root config or roles.
+`jenkins` policy may read `aws/creds/deploy`, but not the root config or roles. The pipeline's
+Publish → Deploy stage (main only) reads it with `withVault`: new keys for every deploy, masked in
+the log, gone after 15 minutes. Neither Jenkins nor the Jenkinsfile holds an AWS key (task 10.2).
 In Floci IAM is not enforced, so the role's limits only take effect on real AWS (phase 13),
 where only the endpoints change (`AWS_ENDPOINT_FOR_OPENBAO=` empty, a real admin `AWS_CLI`).
 

@@ -52,16 +52,17 @@ resource "aws_iam_role" "deploy" {
 }
 
 data "aws_iam_policy_document" "deploy" {
-  # What "aws s3 sync --delete" needs on the site bucket, and nothing more.
+  # What "aws s3 sync --delete" and a rollback (task 10.6) need on the site bucket, nothing more.
+  # Reading old versions lets a rollback copy them back; deleting versions is not allowed.
   statement {
     sid       = "ListSite"
-    actions   = ["s3:ListBucket"]
+    actions   = ["s3:ListBucket", "s3:ListBucketVersions"]
     resources = [var.site_bucket_arn]
   }
 
   statement {
     sid       = "WriteSite"
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    actions   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject"]
     resources = ["${var.site_bucket_arn}/*"]
   }
 

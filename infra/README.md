@@ -115,3 +115,8 @@ fails the build if anything is off (task 10.5). It runs as the last Publish stag
 - Floci serves the distribution when the `Host` header names it (`http://floci:4566` +
   `Host: <id>.cloudfront.net`). On AWS the script gets `https://<domain>` and no Host.
 - Retries only network errors and 5xx, for edges still refreshing right after the invalidation.
+
+## Rollback
+
+Two ways back after a bad deploy: revert in Git (normal, the usual pipeline) or restore the
+previous S3 object versions (emergency, no build; tested on Floci). See [docs/runbooks/rollback.md](../docs/runbooks/rollback.md).

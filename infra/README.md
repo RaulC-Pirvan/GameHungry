@@ -73,3 +73,19 @@ Every green build of `main` pushes its scanned image to a local registry
 - Deleting is two steps: `DELETE /v2/<repo>/manifests/<digest>` removes the reference,
   then `registry garbage-collect --delete-untagged /etc/distribution/config.yml`
   (inside the container) frees the disk space.
+
+## Publishing: S3 sync and Cache-Control
+
+`scripts/s3-publish.sh` uploads `dist/` to the site bucket. The Jenkins Deploy stage (main only),
+`make deploy-local` and `make publish-local` all use it, so the rules live in one place.
+
+| Files | Cache-Control | Why |
+|---|---|---|
+| `static/*` (CSS, JS, fonts) | `public, max-age=31536000, immutable` | Their URL changes when their content does: pages link `/static/style.css?v=<hash>` (the `asset` template function); font files are renamed when replaced |
+| Everything else (HTML, `feed.xml`, `sitemap.xml`, `robots.txt`) | `public, max-age=300, must-revalidate` | Same URL, new content on every deploy: browsers re-check after 5 minutes |
+
+- Order: assets first (new pages never point to missing files), then pages with `--delete`
+  (removed reviews disappear), then stale assets are deleted.
+- `s3 sync` compares size and modification time. CI regenerates every file, so every deploy
+  uploads the whole (small) site and refreshes every object's metadata.
+- The CDN copy is refreshed by the CloudFront invalidation (task 10.4).

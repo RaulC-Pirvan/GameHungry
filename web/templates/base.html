@@ -22,12 +22,12 @@
   <meta name="twitter:card" content="summary">
   {{end}}
 
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="{{asset "/static/style.css"}}">
   <!-- Lets RSS readers find the feed from any page. -->
   <link rel="alternate" type="application/rss+xml" title="GameHungry" href="/feed.xml">
   <!-- Apply the saved theme before first paint, so dark mode never flashes white. -->
   <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
-  <script src="/static/theme.js" defer></script>
+  <script src="{{asset "/static/theme.js"}}" defer></script>
 </head>
 <body>
   <header class="site-header">

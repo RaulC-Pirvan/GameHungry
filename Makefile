@@ -56,7 +56,7 @@ ps: ## Show running containers and their health
 status: ## Health of the whole stack with the next step for anything not OK (after a PC restart)
 	@./scripts/stack-status.sh
 
-generate: ## Build the static site into dist/ (in Docker)
+generate: image ## Build the static site into dist/ (in Docker, with an image of the current code)
 	@mkdir -p dist
 	$(COMPOSE) run --rm generate
 
@@ -128,16 +128,16 @@ tf-apply: ## Create/update the local buckets in Floci
 tf-destroy: ## Delete everything Terraform created in Floci
 	$(TF_LOCAL) destroy
 
-publish-local: generate ## Generate the site and sync it to the local bucket in Floci
+publish-local: generate ## Generate the site and sync it to the local bucket in Floci (Cache-Control as in CI)
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
 	echo "Publishing dist/ to s3://$$bucket (Floci)" && \
-	$(AWS_LOCAL) s3 sync dist/ s3://$$bucket/ --delete
+	AWS="$(AWS_LOCAL)" ./scripts/s3-publish.sh dist $$bucket
 
 deploy-local: generate ## Like publish-local, with 15-minute credentials from OpenBao; needs BAO_TOKEN
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
 	echo "Deploying dist/ to s3://$$bucket (Floci)" && \
-	./scripts/with-deploy-creds.sh aws --endpoint-url http://localhost:4566 --region eu-central-1 \
-		s3 sync dist/ s3://$$bucket/ --delete
+	./scripts/with-deploy-creds.sh env AWS="aws --endpoint-url http://localhost:4566 --region eu-central-1" \
+		./scripts/s3-publish.sh dist $$bucket
 
 publish-local-dry: ## Show what publish-local would upload or delete, without doing it
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \

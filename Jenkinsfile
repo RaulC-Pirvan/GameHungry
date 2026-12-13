@@ -8,6 +8,45 @@ def banner(String text, String style) {
   echo "\u001B[${style}m ${text} \u001B[0m"
 }
 
+// Posts the result of a main build (= a deploy) to Discord (task 10.7). Other branches and PRs
+// stay quiet: their status is on GitHub. A failed notification never fails the build.
+def notifyDiscord(String result) {
+  if (env.BRANCH_NAME != 'main') {
+    return
+  }
+  try {
+    def look = [
+      SUCCESS:  [title: 'Deployed',            color: 0x2ECC71], // green
+      UNSTABLE: [title: 'Deployed (unstable)', color: 0xF1C40F], // yellow
+      FAILURE:  [title: 'Deploy failed',       color: 0xE74C3C], // red
+      ABORTED:  [title: 'Build aborted',       color: 0x95A5A6], // grey
+    ][result] ?: [title: result, color: 0x95A5A6]
+    def commit = env.GIT_COMMIT ?: 'unknown'
+    def shortCommit = commit.length() > 12 ? commit.substring(0, 12) : commit
+    // JsonOutput escapes quotes and newlines in the commit subject.
+    def payload = groovy.json.JsonOutput.toJson([
+      username: 'GameHungry CI',
+      embeds: [[
+        title: "${look.title}: main #${env.BUILD_NUMBER}".toString(),
+        url: env.BUILD_URL,
+        color: look.color,
+        description: env.COMMIT_SUBJECT ?: '',
+        fields: [
+          [name: 'Commit', value: "[${shortCommit}](https://github.com/RaulC-Pirvan/GameHungry/commit/${commit})".toString(), inline: true],
+          [name: 'Duration', value: currentBuild.durationString.replace(' and counting', ''), inline: true],
+        ],
+      ]],
+    ])
+    writeFile file: 'discord.json', text: payload
+    // The webhook URL is a secret (anyone with it can post): a Vault credential, read from OpenBao now.
+    withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
+      sh 'curl -fsS --max-time 10 -H "Content-Type: application/json" --data @discord.json "$DISCORD_WEBHOOK"'
+    }
+  } catch (err) {
+    echo "Discord notification failed (the build result is unchanged): ${err}"
+  }
+}
+
 // One style per tool, so its output is easy to find in the log.
 // No "def": a script-level binding, visible inside the pipeline block.
 STYLE = [
@@ -54,6 +93,8 @@ pipeline {
           def scmVars = checkout scm
           env.GIT_COMMIT = scmVars.GIT_COMMIT
           env.IMAGE_TAG = "gamehungry:${scmVars.GIT_COMMIT.substring(0, 12)}"
+          // For the Discord message; read now, the workspace is gone when the build ends.
+          env.COMMIT_SUBJECT = sh(returnStdout: true, script: 'git log -1 --pretty=%s').trim()
         }
         echo "Branch: ${env.BRANCH_NAME}, PR: ${env.CHANGE_ID ?: 'none'}, image: ${env.IMAGE_TAG}"
       }
@@ -316,15 +357,19 @@ pipeline {
     }
   }
 
+  // Order Jenkins runs these in: always, then the result blocks, then cleanup.
   post {
     always {
       // Do not fill the dind disk with build images; the registry keeps the pushed ones.
       sh 'docker rmi "$IMAGE_TAG" "$REGISTRY/$IMAGE_TAG" || true'
-      cleanWs()
     }
-    // Final result as a colored line at the end of the log.
-    success  { banner('PIPELINE PASSED', '1;37;42') }
-    unstable { banner('PIPELINE UNSTABLE', '1;30;43') }
-    failure  { banner('PIPELINE FAILED', '1;37;41') }
+    // Final result as a colored line at the end of the log, and on Discord for main.
+    success  { banner('PIPELINE PASSED', '1;37;42');   notifyDiscord('SUCCESS') }
+    unstable { banner('PIPELINE UNSTABLE', '1;30;43'); notifyDiscord('UNSTABLE') }
+    failure  { banner('PIPELINE FAILED', '1;37;41');   notifyDiscord('FAILURE') }
+    aborted  { notifyDiscord('ABORTED') }
+    cleanup {
+      cleanWs() // last, after the notification has used the workspace
+    }
   }
 }

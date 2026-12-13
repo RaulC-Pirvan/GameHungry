@@ -19,3 +19,8 @@ output "media_bucket_arn" {
   description = "ARN of the media bucket (used in IAM policies)."
   value       = aws_s3_bucket.media.arn
 }
+
+output "site_bucket_regional_domain_name" {
+  description = "Regional domain of the site bucket, the CloudFront origin."
+  value       = aws_s3_bucket.site.bucket_regional_domain_name
+}

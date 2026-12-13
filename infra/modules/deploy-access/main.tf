@@ -64,10 +64,25 @@ data "aws_iam_policy_document" "deploy" {
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = ["${var.site_bucket_arn}/*"]
   }
+
+  # Refresh the CDN copy after a sync (task 10.4), on this distribution only.
+  statement {
+    sid       = "InvalidateCdn"
+    actions   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
+    resources = [var.distribution_arn]
+  }
+
+  # Find the distribution by its comment. Listing can't be limited to one resource; it only
+  # reveals distribution settings, no content.
+  statement {
+    sid       = "FindCdn"
+    actions   = ["cloudfront:ListDistributions"]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_role_policy" "deploy" {
-  name   = "sync-site-bucket"
+  name   = "sync-site-and-invalidate-cdn"
   role   = aws_iam_role.deploy.id
   policy = data.aws_iam_policy_document.deploy.json
 }

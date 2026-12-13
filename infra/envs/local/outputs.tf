@@ -14,3 +14,11 @@ output "openbao_user_name" {
 output "deploy_role_arn" {
   value = module.deploy_access.deploy_role_arn
 }
+
+output "cdn_distribution_id" {
+  value = module.cdn.distribution_id
+}
+
+output "cdn_domain_name" {
+  value = module.cdn.domain_name
+}

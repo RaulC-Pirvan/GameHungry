@@ -223,6 +223,7 @@ pipeline {
       environment {
         SITE_URL    = 'http://localhost:8081'   // public URL for sitemap, RSS, link previews; the real domain in phase 13
         SITE_BUCKET = 'gamehungry-local-site'   // terraform output site_bucket_name (infra/envs/local)
+        CDN_NAME    = 'gamehungry-local-site'   // comment of the CloudFront distribution (infra/modules/cdn)
       }
       stages {
         stage('Generate site') {
@@ -283,6 +284,9 @@ pipeline {
               banner('s3 sync', STYLE.publish)
               // Assets cached for a year (versioned URLs), pages for 5 minutes; removed pages are deleted.
               sh 'sh scripts/s3-publish.sh dist "$SITE_BUCKET"'
+              banner('cloudfront invalidation', STYLE.publish)
+              // Drop the CDN's copies of the old pages and wait until every edge did (task 10.4).
+              sh 'CALLER_REF="$BUILD_TAG" sh scripts/cdn-invalidate.sh "$CDN_NAME"'
             }
           }
         }

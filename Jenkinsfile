@@ -1,5 +1,6 @@
 // CI pipeline for GameHungry. Runs for every branch and pull request.
 // Checks run in pinned tool containers; the image is built and scanned on the agent.
+// Only main goes further: push the image to the local registry, then publish the site.
 
 // Colored label before each tool's output (ANSI: bold text on a background color).
 // Red, yellow and green backgrounds are kept for the final result: failure, unstable, success.
@@ -16,6 +17,7 @@ STYLE = [
   gitleaks:  '1;37;100', // white on grey
   trivy:     '1;30;47',  // black on white
   docker:    '1;37;104', // white on bright blue
+  publish:   '1;30;106', // black on bright cyan
 ]
 
 pipeline {
@@ -206,6 +208,36 @@ pipeline {
           test -n "$digest"
           echo "Pushed $REGISTRY/$repo:$tag ($digest)"
         '''
+      }
+    }
+
+    stage('Publish') {
+      // Only main, and only after every check, the image scan and the push passed.
+      // PR builds never get here: their BRANCH_NAME is PR-<n>, even when they target main.
+      // disableConcurrentBuilds() runs main builds one at a time, in order: an older build
+      // can never publish over a newer one.
+      when {
+        beforeAgent true
+        branch 'main'
+      }
+      environment {
+        SITE_URL = 'http://localhost:8081' // public URL for sitemap, RSS, link previews; the real domain in phase 13
+      }
+      steps {
+        banner('generate site', STYLE.publish)
+        // Built by the image that was just scanned and pushed: what was tested is what gets published.
+        // Same flags as "make generate": our UID (cleanWs can delete dist/), read-only container.
+        sh '''
+          mkdir -p dist
+          docker run --rm --user "$(id -u):$(id -g)" --read-only \
+            -v "$WORKSPACE/content:/srv/content:ro" -v "$WORKSPACE/dist:/srv/dist" \
+            "$IMAGE_TAG" generate -base-url "$SITE_URL"
+          echo "Site: $(find dist -type f | wc -l) files, $(du -sh dist | cut -f1)"
+        '''
+        // Kept with the build: shows what each main build published (and a copy to roll back to).
+        sh 'tar -czf site.tar.gz -C dist .'
+        archiveArtifacts artifacts: 'site.tar.gz', fingerprint: true
+        // Upload: credentials from OpenBao (task 10.2), s3 sync with Cache-Control (task 10.3).
       }
     }
   }

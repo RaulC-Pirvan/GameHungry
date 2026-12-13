@@ -5,6 +5,7 @@ COMPOSE := docker compose $(if $(wildcard .env),--env-file .env) -f deploy/docke
 IMAGE   := gamehungry:dev
 TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
+CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
 .PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set deploy-local bao
@@ -131,13 +132,14 @@ tf-destroy: ## Delete everything Terraform created in Floci
 publish-local: generate ## Generate the site and sync it to the local bucket in Floci (Cache-Control as in CI)
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
 	echo "Publishing dist/ to s3://$$bucket (Floci)" && \
-	AWS="$(AWS_LOCAL)" ./scripts/s3-publish.sh dist $$bucket
+	AWS="$(AWS_LOCAL)" ./scripts/s3-publish.sh dist $$bucket && \
+	AWS="$(AWS_LOCAL)" ./scripts/cdn-invalidate.sh $(CDN_LOCAL)
 
 deploy-local: generate ## Like publish-local, with 15-minute credentials from OpenBao; needs BAO_TOKEN
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \
 	echo "Deploying dist/ to s3://$$bucket (Floci)" && \
 	./scripts/with-deploy-creds.sh env AWS="aws --endpoint-url http://localhost:4566 --region eu-central-1" \
-		./scripts/s3-publish.sh dist $$bucket
+		sh -c './scripts/s3-publish.sh dist "$$1" && ./scripts/cdn-invalidate.sh "$$2"' _ $$bucket $(CDN_LOCAL)
 
 publish-local-dry: ## Show what publish-local would upload or delete, without doing it
 	@bucket=$$($(TF_LOCAL) output -raw site_bucket_name) && \

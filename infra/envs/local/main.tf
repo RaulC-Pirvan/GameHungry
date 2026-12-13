@@ -31,10 +31,19 @@ module "site" {
   prefix        = "gamehungry-local"
   force_destroy = true # local only: allow destroy even when buckets have files
 }
+# CloudFront in front of the site bucket (task 10.4), to test invalidations.
+module "cdn" {
+  source = "../../modules/cdn"
+
+  name                        = "gamehungry-local-site"
+  bucket_regional_domain_name = module.site.site_bucket_regional_domain_name
+}
+
 # OpenBao's AWS secrets engine issues 15-minute deploy credentials from this (task 9.7).
 module "deploy_access" {
   source = "../../modules/deploy-access"
 
-  prefix          = "gamehungry-local"
-  site_bucket_arn = module.site.site_bucket_arn
+  prefix           = "gamehungry-local"
+  site_bucket_arn  = module.site.site_bucket_arn
+  distribution_arn = module.cdn.distribution_arn
 }

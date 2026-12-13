@@ -1,8 +1,10 @@
 # Infrastructure (Terraform)
 
 - `modules/site/` – S3 buckets for the static site and media. Reusable.
-- `envs/local/` – the site module created in Floci (local AWS emulator).
-- `envs/prod/` – the site module on real AWS, plus CloudFront (phase 14).
+- `modules/cdn/` – CloudFront in front of the site bucket (minimal; completed in phase 14).
+- `modules/deploy-access/` – IAM user for OpenBao and the `deploy` role (sync + invalidate).
+- `envs/local/` – all of the above in Floci (local AWS emulator).
+- `envs/prod/` – the same modules on real AWS (phases 13–14).
 
 Run Terraform from an environment folder:
 
@@ -88,4 +90,13 @@ Every green build of `main` pushes its scanned image to a local registry
   (removed reviews disappear), then stale assets are deleted.
 - `s3 sync` compares size and modification time. CI regenerates every file, so every deploy
   uploads the whole (small) site and refreshes every object's metadata.
-- The CDN copy is refreshed by the CloudFront invalidation (task 10.4).
+
+After the sync, `scripts/cdn-invalidate.sh` invalidates `/*` on the distribution and waits
+until every edge location dropped its copy (task 10.4):
+
+- The distribution is found by its comment (`gamehungry-local-site`), so its ID is never hardcoded.
+- `/*` counts as one path: AWS bills invalidations per path, the first 1000 per month are free.
+- The cache policy `UseOriginCacheControlHeaders-QueryStrings` keeps each object as long as its
+  Cache-Control says and keys on the query string, so `style.css?v=<new hash>` is a new object.
+  (The usual `CachingOptimized` ignores query strings and would serve the old CSS.)
+- The deploy role may invalidate only this distribution; it may list distributions to find it.

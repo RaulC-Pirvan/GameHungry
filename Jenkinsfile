@@ -279,9 +279,10 @@ pipeline {
                   *:assumed-role/*-deploy/*) ;;
                   *) echo "not the deploy role, refusing to deploy"; exit 1 ;;
                 esac
-                aws s3 ls "s3://$SITE_BUCKET" --summarize | tail -n 2   # bucket reachable with these keys
               '''
-              // s3 sync of dist/ with Cache-Control: task 10.3.
+              banner('s3 sync', STYLE.publish)
+              // Assets cached for a year (versioned URLs), pages for 5 minutes; removed pages are deleted.
+              sh 'sh scripts/s3-publish.sh dist "$SITE_BUCKET"'
             }
           }
         }

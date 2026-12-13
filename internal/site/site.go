@@ -4,6 +4,8 @@ package site
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"io"
@@ -51,15 +53,50 @@ type Site struct {
 
 // New parses all templates once, at startup.
 func New() (*Site, error) {
+	versions, err := assetVersions()
+	if err != nil {
+		return nil, fmt.Errorf("hash static files: %w", err)
+	}
+	funcs := template.FuncMap{
+		// asset adds a content hash to a static file's URL: a changed file gets a new URL, so
+		// browsers may cache it for a year. An unknown path fails the render instead of a broken link.
+		"asset": func(path string) (string, error) {
+			v, ok := versions[path]
+			if !ok {
+				return "", fmt.Errorf("asset %q not found in web/static", path)
+			}
+			return path + "?v=" + v, nil
+		},
+	}
+
 	s := &Site{pages: make(map[string]*template.Template)}
 	for _, name := range pageNames {
-		t, err := template.ParseFS(web.FS, "templates/base.html", "templates/"+name+".html")
+		t, err := template.New(name).Funcs(funcs).ParseFS(web.FS, "templates/base.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", name, err)
 		}
 		s.pages[name] = t
 	}
 	return s, nil
+}
+
+// assetVersions maps every static file's URL ("/static/style.css") to a short hash of its content.
+func assetVersions() (map[string]string, error) {
+	static := Static()
+	versions := make(map[string]string)
+	err := fs.WalkDir(static, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(static, path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(data)
+		versions["/static/"+path] = hex.EncodeToString(sum[:])[:10] // 10 hex chars: collisions are not a concern here
+		return nil
+	})
+	return versions, err
 }
 
 // Render writes a full page to w. Works for HTTP responses and for files.

@@ -1,4 +1,5 @@
 /* ---------- Font: JetBrains Mono, self-hosted (SIL OFL, see fonts/OFL.txt) ---------- */
+/* Fonts are cached for a year under their file name: when replacing a font file, rename it too. */
 @font-face {
   font-family: "JetBrains Mono";
   src: url("/static/fonts/JetBrainsMono-Regular.woff2") format("woff2");

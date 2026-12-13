@@ -87,6 +87,14 @@ credentials:
               engineVersion: 2
               vaultKey: "secret"
               description: "GitHub webhook secret (OpenBao secret/jenkins/webhook)"
+          # Discord channel webhook for main build results (task 10.7); anyone with the URL can post.
+          - vaultStringCredentialImpl:
+              scope: GLOBAL
+              id: "discord-webhook"
+              path: "secret/jenkins/discord"
+              engineVersion: 2
+              vaultKey: "webhook_url"
+              description: "Discord webhook for build notifications (OpenBao secret/jenkins/discord)"
 
 jobs:
   # Job DSL script: creates the multibranch job on every start (idempotent).

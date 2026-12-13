@@ -15,9 +15,15 @@ field=${2:?usage: $0 <path under secret/> <field>}
 read -rsp "New value for secret/$path field $field: " value; echo
 [ -n "$value" ] || { echo "empty value, nothing changed" >&2; exit 1; }
 
-# {field: value} as JSON on stdin; "kv patch" adds a new version and keeps the other fields.
+# {field: value} as JSON on stdin. "kv patch" adds a version and keeps the other fields; it only
+# works on an existing secret, so a new one is created with "kv put".
+if docker exec -e BAO_TOKEN "$CONTAINER" bao kv metadata get -mount=secret "$path" >/dev/null 2>&1; then
+  verb=patch
+else
+  verb=put
+fi
 printf '%s' "$value" | python3 -c 'import sys, json; print(json.dumps({sys.argv[1]: sys.stdin.read()}))' "$field" \
-  | docker exec -i -e BAO_TOKEN "$CONTAINER" bao kv patch -mount=secret "$path" - >/dev/null
+  | docker exec -i -e BAO_TOKEN "$CONTAINER" bao kv "$verb" -mount=secret "$path" - >/dev/null
 unset value
 echo "updated secret/$path ($field), now version $(docker exec -e BAO_TOKEN "$CONTAINER" bao kv metadata get -mount=secret -format=json "$path" \
   | python3 -c 'import sys, json; print(json.load(sys.stdin)["data"]["current_version"])')"

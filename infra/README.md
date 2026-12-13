@@ -120,3 +120,14 @@ fails the build if anything is off (task 10.5). It runs as the last Publish stag
 
 Two ways back after a bad deploy: revert in Git (normal, the usual pipeline) or restore the
 previous S3 object versions (emergency, no build; tested on Floci). See [docs/runbooks/rollback.md](../docs/runbooks/rollback.md).
+
+## Notifications
+
+Every main build (a deploy) posts its result to a Discord channel (task 10.7): green deployed, yellow
+unstable, red failed, grey aborted, with the commit subject, a link to the commit and to the build, and
+the duration. PR and branch builds stay quiet; their status is on GitHub.
+
+- The webhook URL is a secret (anyone with it can post): OpenBao `secret/jenkins/discord`
+  (`webhook_url`), a Vault credential `discord-webhook` in Jenkins, read on every use.
+- Set or rotate it: `make secret-set p=jenkins/discord f=webhook_url`, test it: `make discord-test`.
+- A failed notification only logs a warning; it never changes the build result.

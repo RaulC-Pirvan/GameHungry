@@ -8,7 +8,7 @@ AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set deploy-local smoke-local deploys-local rollback-local bao
+.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set discord-test deploy-local smoke-local deploys-local rollback-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -104,6 +104,9 @@ aws-engine: ## Set up OpenBao's AWS engine: 15-minute deploy credentials (after 
 
 secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/github f=token (hidden prompt); needs BAO_TOKEN
 	@./scripts/openbao-set-secret.sh "$(p)" "$(f)"
+
+discord-test: ## Send a test message to the Discord webhook stored in OpenBao (secret/jenkins/discord); needs BAO_TOKEN
+	@./scripts/discord-test.sh
 
 openbao-access: ## Apply policies from deploy/openbao/policies, userpass and the admin user; needs BAO_TOKEN
 	@./scripts/openbao-apply-access.sh

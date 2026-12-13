@@ -70,6 +70,7 @@ KV version 2 is mounted at `secret/`. Layout:
 | `secret/jenkins/admin` | `password` | Jenkins (JCasC), at startup |
 | `secret/jenkins/github` | `username`, `token` | Jenkins, on every use: checkout, scans, commit statuses |
 | `secret/jenkins/webhook` | `secret` | Jenkins, on every webhook: signature check |
+| `secret/jenkins/discord` | `webhook_url` | Jenkins, after every main build: Discord notification (task 10.7) |
 
 `jenkins/` holds Jenkins' own configuration secrets. Builds keep no static keys in KV: the deploy
 gets temporary AWS keys from the AWS engine (`aws/creds/deploy`, task 9.7). Policies (task 9.4)

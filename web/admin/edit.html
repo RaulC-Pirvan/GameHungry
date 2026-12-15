@@ -15,6 +15,8 @@
 <div class="admin-editor">
 <form class="admin-form" method="post" action="{{if $f.IsNew}}/admin/reviews/new{{else}}/admin/reviews/{{$f.Slug}}/edit{{end}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{/* Which file version this form was opened from: Save refuses if the file changed since. */}}
+  {{if not $f.IsNew}}<input type="hidden" name="version" value="{{$f.Version}}">{{end}}
 
   <fieldset>
     <legend>Review</legend>
@@ -115,7 +117,7 @@
   </fieldset>
 
   <div class="admin-form-actions">
-    <button type="submit" class="admin-button-primary">Check</button>
+    <button type="submit" class="admin-button-primary">Save</button>
     {{/* Posts the same fields to the preview. Without JS it opens a new tab; preview.js
          turns it into the live panel next to the form. */}}
     <button type="submit" class="admin-button" formaction="/admin/reviews/preview" formtarget="admin-preview"

@@ -1,10 +1,12 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -179,25 +181,185 @@ func TestSubmitInvalid(t *testing.T) {
 	}
 }
 
-// TestSubmitValid: a valid form is reported as valid and nothing is written yet (11.9 saves).
-func TestSubmitValid(t *testing.T) {
+// editVersion reads the version field of the edit form, as the browser would send it back.
+func editVersion(t *testing.T, ta *testAdmin, c *http.Cookie, slug string) string {
+	t.Helper()
+	body := ta.do(http.MethodGet, "/admin/reviews/"+slug+"/edit", nil, c).Body.String()
+	m := regexp.MustCompile(`name="version" value="([0-9a-f]{64})"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatal("edit form has no version field")
+	}
+	return m[1]
+}
+
+// noTempFiles fails if a temp file was left in content/reviews.
+func noTempFiles(t *testing.T, dir string) {
+	t.Helper()
+	tmp, _ := filepath.Glob(filepath.Join(dir, "reviews", ".*.tmp"))
+	if len(tmp) > 0 {
+		t.Errorf("temp files left behind: %v", tmp)
+	}
+}
+
+// TestSaveNewReview: a valid new review is written in the hand-written format, readable by
+// the site, and the browser is sent to its edit page.
+func TestSaveNewReview(t *testing.T) {
 	ta, c, dir := newFormAdmin(t)
+	rec := ta.do(http.MethodPost, "/admin/reviews/new", withCSRF(t, ta, c, validForm()), c)
 
-	code, body := ta.submit(t, c, "/admin/reviews/new", validForm())
-	if code != http.StatusOK || !strings.Contains(body, "The review is valid.") {
-		t.Errorf("new: status = %d, want 200 with the notice", code)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/reviews/new-game/edit?saved=1" {
+		t.Fatalf("status = %d, Location = %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if _, err := os.Stat(filepath.Join(dir, "reviews", "new-game.md")); !os.IsNotExist(err) {
-		t.Error("a file was written; saving belongs to task 11.9")
+	path := filepath.Join(dir, "reviews", "new-game.md")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
+	want := "---\ntitle: \"New Game Review\"\nsubtitle: \"\"\ngame: \"New Game\"\nplatforms: [PC, Switch]\n" +
+		"score: 8\nverdict: \"Fun.\"\npros:\n  - \"Fast\"\n  - \"Pretty\"\ncons: []\nhero: \"\"\nyoutube: \"\"\n" +
+		"status: draft\ndate: 2026-02-03\n---\n\nText\nmore\n"
+	if string(data) != want {
+		t.Errorf("file:\n%s\nwant:\n%s", data, want)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+		t.Errorf("mode = %v, want 0644", info.Mode().Perm())
+	}
+	if _, err := content.LoadReviews(filepath.Join(dir, "reviews")); err != nil {
+		t.Errorf("the site can't load the saved review: %v", err)
+	}
+	noTempFiles(t, dir)
 
-	// On edit, a slug in the form is ignored: the URL decides which review this is.
+	page := ta.do(http.MethodGet, "/admin/reviews/new-game/edit?saved=1", nil, c).Body.String()
+	if !strings.Contains(page, "Saved content/reviews/new-game.md") {
+		t.Error("no saved notice after the redirect")
+	}
+}
+
+// TestSaveEditedReview: the edit replaces the file; the slug in the form is ignored.
+func TestSaveEditedReview(t *testing.T) {
+	ta, c, dir := newFormAdmin(t)
 	form := validForm()
 	form.Set("slug", "something-else")
-	code, body = ta.submit(t, c, "/admin/reviews/full-game/edit", form)
-	if code != http.StatusOK || !strings.Contains(body, `action="/admin/reviews/full-game/edit"`) {
-		t.Errorf("edit: status = %d, want 200 for full-game", code)
+	form.Set("title", "Changed Title")
+	form.Set("version", editVersion(t, ta, c, "full-game"))
+
+	rec := ta.do(http.MethodPost, "/admin/reviews/full-game/edit", withCSRF(t, ta, c, form), c)
+
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/reviews/full-game/edit?saved=1" {
+		t.Fatalf("status = %d, Location = %q", rec.Code, rec.Header().Get("Location"))
 	}
+	got, err := content.LoadReview(filepath.Join(dir, "reviews", "full-game.md"))
+	if err != nil || got.Title != "Changed Title" {
+		t.Errorf("saved title = %q, err = %v", got.Title, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "reviews", "something-else.md")); !os.IsNotExist(err) {
+		t.Error("the form's slug created another file")
+	}
+	noTempFiles(t, dir)
+}
+
+// TestSaveUnchangedKeepsFile: opening and saving without changes rewrites the same bytes.
+func TestSaveUnchangedKeepsFile(t *testing.T) {
+	ta, c, dir := newFormAdmin(t)
+	path := filepath.Join(dir, "reviews", "full-game.md")
+	before, _ := os.ReadFile(path)
+
+	rv, err := content.ParseReview(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rv.Slug = "full-game"
+	f := formFromReview(rv)
+	form := url.Values{
+		"title": {f.Title}, "subtitle": {f.Subtitle}, "game": {f.Game}, "platforms": {f.Platforms},
+		"score": {f.Score}, "verdict": {f.Verdict}, "pros": {f.Pros}, "cons": {f.Cons}, "hero": {f.Hero},
+		"youtube": {f.YouTube}, "status": {f.Status}, "date": {f.Date}, "body": {f.Body},
+		"version": {editVersion(t, ta, c, "full-game")},
+	}
+	if rec := ta.do(http.MethodPost, "/admin/reviews/full-game/edit", withCSRF(t, ta, c, form), c); rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	after, _ := os.ReadFile(path)
+	if string(after) != string(before) {
+		t.Errorf("unchanged save rewrote the file:\n%s\nwas:\n%s", after, before)
+	}
+}
+
+// TestSaveConflict: if the file changed after the form was opened, Save refuses and keeps
+// both the file and what was typed.
+func TestSaveConflict(t *testing.T) {
+	ta, c, dir := newFormAdmin(t)
+	path := filepath.Join(dir, "reviews", "full-game.md")
+	version := editVersion(t, ta, c, "full-game")
+
+	changed := strings.Replace(fullReview, "Good, not great.", "Edited by hand.", 1)
+	if err := os.WriteFile(path, []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	form := validForm()
+	form.Set("title", "My edit")
+	form.Set("version", version)
+	rec := ta.do(http.MethodPost, "/admin/reviews/full-game/edit", withCSRF(t, ta, c, form), c)
+
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "changed on disk") {
+		t.Errorf("status = %d, want 409 with the explanation", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `value="My edit"`) {
+		t.Error("the typed text was lost")
+	}
+	if data, _ := os.ReadFile(path); string(data) != changed {
+		t.Error("the file edited by hand was overwritten")
+	}
+
+	// A form without any version (e.g. hand-crafted) can't overwrite either.
+	form.Del("version")
+	if rec := ta.do(http.MethodPost, "/admin/reviews/full-game/edit", withCSRF(t, ta, c, form), c); rec.Code != http.StatusConflict {
+		t.Errorf("no version: status = %d, want 409", rec.Code)
+	}
+}
+
+// TestSaveInvalidWritesNothing: problems are shown and nothing is written.
+func TestSaveInvalidWritesNothing(t *testing.T) {
+	ta, c, dir := newFormAdmin(t)
+	form := validForm()
+	form.Set("score", "11")
+	if rec := ta.do(http.MethodPost, "/admin/reviews/new", withCSRF(t, ta, c, form), c); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", rec.Code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "reviews", "new-game.md")); !os.IsNotExist(err) {
+		t.Error("an invalid review was written")
+	}
+}
+
+// TestWriteFileAtomicNoOverwrite: creating never replaces an existing file.
+func TestWriteFileAtomicNoOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "x.md")
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFileAtomic(path, []byte("new"), false); !errors.Is(err, errExists) {
+		t.Errorf("err = %v, want errExists", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "old" {
+		t.Errorf("file = %q, want it untouched", data)
+	}
+	if err := writeFileAtomic(path, []byte("new"), true); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "new" {
+		t.Errorf("file = %q after overwrite", data)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); len(left) > 0 {
+		t.Errorf("temp files left: %v", left)
+	}
+}
+
+// withCSRF adds the session's CSRF token to a form.
+func withCSRF(t *testing.T, ta *testAdmin, c *http.Cookie, form url.Values) url.Values {
+	t.Helper()
+	form.Set("csrf", csrfToken(t, ta.do(http.MethodGet, "/admin/", nil, c).Body.String()))
+	return form
 }
 
 // TestFormTooLarge: bodies over maxFormBody are refused with 413, not a misleading CSRF error.

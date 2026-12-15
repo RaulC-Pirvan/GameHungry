@@ -21,7 +21,7 @@ type deleteData struct {
 
 // confirmDelete shows what is about to be deleted and asks once more. GET never deletes.
 func (a *Admin) confirmDelete(w http.ResponseWriter, r *http.Request) {
-	rv, ok := a.loadForEdit(w, r)
+	rv, _, ok := a.loadForEdit(w, r)
 	if !ok {
 		return
 	}

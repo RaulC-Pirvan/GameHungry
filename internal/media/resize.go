@@ -47,8 +47,8 @@ func Prepare(slug, filename string, img Image) ([]File, error) {
 	b := src.Bounds()
 	for _, w := range mediapath.VariantWidths(b.Dx()) {
 		h := max(1, b.Dy()*w/b.Dx()) // same aspect ratio
-		dst := src // image.Image: the original, or the scaled copy below
-		if w != b.Dx() { // a variant at the original width is only re-encoded
+		dst := src                   // image.Image: the original, or the scaled copy below
+		if w != b.Dx() {             // a variant at the original width is only re-encoded
 			scaled := image.NewRGBA(image.Rect(0, 0, w, h))
 			// Catmull-Rom: a sharp, high-quality downscale (text in screenshots stays readable).
 			draw.CatmullRom.Scale(scaled, scaled.Bounds(), src, b, draw.Src, nil)

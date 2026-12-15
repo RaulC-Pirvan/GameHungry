@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -19,6 +20,7 @@ import (
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
 	"github.com/RaulC-Pirvan/GameHungry/internal/generator"
 	"github.com/RaulC-Pirvan/GameHungry/internal/media"
+	"github.com/RaulC-Pirvan/GameHungry/internal/publish"
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
 
@@ -147,8 +149,8 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 
 // newHandler puts the parts of "blog serve" behind one router: /admin/... goes to the admin
 // UI, /media/... to the media bucket (when there is one), everything else to the preview.
-func newHandler(s *site.Site, contentDir, passwordHash string, store media.Store) (http.Handler, error) {
-	adm, err := admin.New(admin.Config{ContentDir: contentDir, PasswordHash: passwordHash, Site: s, Media: store})
+func newHandler(s *site.Site, contentDir, passwordHash string, store media.Store, pub admin.Publisher) (http.Handler, error) {
+	adm, err := admin.New(admin.Config{ContentDir: contentDir, PasswordHash: passwordHash, Site: s, Media: store, Publisher: pub})
 	if err != nil {
 		return nil, err
 	}
@@ -177,6 +179,53 @@ func mediaStore(ctx context.Context) (media.Store, error) {
 	return store, nil
 }
 
+// contentRepo opens the Git clone the admin edits and publishes from (cloned on first start)
+// when PUBLISH_REPO names the GitHub repository ("owner/name"). Without it: nil, and
+// "serve" uses the -content folder with Publish off.
+func contentRepo(ctx context.Context) (*publish.Repo, error) {
+	name := os.Getenv("PUBLISH_REPO")
+	if name == "" {
+		slog.Warn("publishing disabled: PUBLISH_REPO is not set, serving the -content folder")
+		return nil, nil
+	}
+	if owner, repo, ok := strings.Cut(name, "/"); !ok || owner == "" || repo == "" || strings.ContainsAny(repo, "/ ") {
+		return nil, fmt.Errorf("PUBLISH_REPO must be owner/name, got %q", name)
+	}
+	// The token comes from a file (a compose secret), never from the environment: docker
+	// inspect shows environment variables.
+	var token string
+	if f := os.Getenv("PUBLISH_TOKEN_FILE"); f != "" {
+		data, err := os.ReadFile(f)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("PUBLISH_TOKEN_FILE: %w", err)
+		}
+		token = strings.TrimSpace(string(data))
+	}
+	if token == "" {
+		slog.Warn("publishing disabled: no GitHub token (make publish-token)")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute) // the first clone downloads the repo
+	defer cancel()
+	repo, err := publish.Open(ctx, publish.Config{
+		Dir:         cmp.Or(os.Getenv("PUBLISH_REPO_DIR"), "repo"),
+		RemoteURL:   "https://github.com/" + name + ".git",
+		GitHubRepo:  name,
+		Token:       token,
+		AuthorName:  os.Getenv("PUBLISH_AUTHOR_NAME"),
+		AuthorEmail: os.Getenv("PUBLISH_AUTHOR_EMAIL"),
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Catch up with GitHub. Offline or a conflict only delays this to the next Publish.
+	if err := repo.Pull(ctx); err != nil {
+		slog.Warn("publish: pull at startup failed", "err", err)
+	}
+	slog.Info("content repository", "repo", name, "dir", repo.ContentDir(), "can_publish", repo.CanPublish())
+	return repo, nil
+}
+
 // serve runs the HTTP server until SIGINT/SIGTERM, then shuts down gracefully.
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
@@ -201,7 +250,16 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	handler, err := newHandler(s, *contentDir, hash, store)
+	repo, err := contentRepo(context.Background())
+	if err != nil {
+		return err
+	}
+	var pub admin.Publisher // stays a nil interface without a repo (see mediaStore)
+	if repo != nil {
+		pub = repo
+		*contentDir = repo.ContentDir() // the admin edits the clone, the preview shows it
+	}
+	handler, err := newHandler(s, *contentDir, hash, store, pub)
 	if err != nil {
 		return err
 	}

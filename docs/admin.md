@@ -3,6 +3,10 @@
 `blog serve` (the `app` service, http://localhost:8080) serves the preview on `/` and the
 admin on `/admin/`. The admin is never part of the generated site.
 
+Both work on the admin's **own Git clone** of this repository (a Docker volume), not on
+your checkout: see [Publishing](#publishing). Edit by hand in your checkout and push as
+usual; edit in the admin and Publish. Each side sees the other's work after a pull.
+
 ## Setting the password
 
 ```
@@ -60,7 +64,7 @@ without changes rewrites the same bytes.
   disk since (an editor, `git pull`, another tab), Save answers 409 and keeps your text
   instead of overwriting the other change.
 - After saving, the browser is redirected to the edit page (refresh doesn't post again).
-  The next Publish (11.10) commits the file.
+  The next Publish commits the file.
 
 ### Live preview
 
@@ -79,12 +83,9 @@ SHA-256 hash (computed from `web/templates/base.html` at startup), never `'unsaf
 
 "Delete" on the list opens a confirmation page (title, file, status, date); only its POST,
 with the CSRF token, deletes. The file is removed from `content/reviews/` right away; the
-next **Publish** (task 11.10) commits the deletion, so committed versions stay recoverable
-from Git. Before that, `git restore content/reviews/<slug>.md` brings the file back. A
-review that was never committed is gone for good.
-
-For this the `app` service mounts `content/` read-write and runs with your UID
-(`user: "${UID:-1000}:${GID:-1000}"`), so files it changes stay yours.
+next **Publish** commits the deletion, so committed versions stay recoverable from Git.
+Before that, **Discard** under "Unpublished changes" brings the file back. A review that
+was never committed is gone for good.
 
 ### Images
 
@@ -133,3 +134,89 @@ Configuration (compose sets it for the `app` service): `MEDIA_BUCKET`,
 Floci does not check credentials, so compose passes dummy ones; production will need a
 role allowed only `s3:PutObject`/`s3:ListBucket`/`s3:GetObject` on the media bucket.
 Without `MEDIA_BUCKET` uploads are off and the form says so.
+
+## Publishing
+
+**Publish** = `git pull` → commit → push, as a pull request; the rest is CI:
+
+```
+admin clone ──push──▶ branch content/publish ──PR──▶ Jenkins checks ──green──▶ auto-merge (squash) ──▶ main build deploys
+```
+
+`main` is protected by the `protect-main` ruleset (pull request and the Jenkins check
+required, no bypass), so the admin can't push to it either: it goes through a pull request
+like any other change, and the site is only built from what passed CI.
+
+### The clone
+
+On its first start `blog serve` clones `PUBLISH_REPO` (only `main`) into the `content-repo`
+volume at `/srv/repo` and serves `/srv/repo/content`; later starts reuse it and pull.
+Git runs in-process with [go-git](https://github.com/go-git/go-git) (no `git` binary, so
+the image stays distroless). The clone is the admin's: your checkout can be on any
+branch, with any uncommitted work, and is never touched.
+
+Edits stay **uncommitted on the clone's `main`**. `main` is never committed to locally, so
+every pull is a fast-forward. Dashboard → "Unpublished changes" lists them (`git status`
+of `content/`, no network) with **Edit** and **Discard** (confirmation first; discarding
+an added file deletes it, a modified or deleted one goes back to the last pulled version).
+
+### What Publish does
+
+1. **Pull.** Fetch `origin/main`. Files GitHub changed that you didn't are updated on disk
+   (atomically); your edited files are kept. Then `main` and the index move to GitHub's
+   commit (`git reset --mixed`).
+2. **Commit** every change under `content/` on top of `main` (author `PUBLISH_AUTHOR_NAME`
+   / `PUBLISH_AUTHOR_EMAIL`, default "GameHungry admin"), point the local branch
+   `content/publish` at it, and put `main` back. The message is the pull request's title:
+   `content: update <slug>, add <slug>` (or `content: publish N changes`).
+3. **Push** that branch with `--force`: it only ever holds the latest publish. A second
+   Publish with nothing new pushes nothing.
+4. **Pull request.** Find the open one from `content/publish` to `main` and update its
+   title and body, or open one; then enable **auto-merge (squash)** through GitHub's GraphQL
+   API. Jenkins builds `PR-<n>`; when the required check is green GitHub merges it, deletes
+   the branch, and the `main` build generates and deploys the site.
+
+The list marks changes already in the pull request as **sent**. After the merge, the next
+pull brings them back from GitHub and they stop being changes.
+
+### Conflicts
+
+A file changed both here and on GitHub since the last pull (an edit in your checkout,
+pushed while the admin had unpublished edits of the same review) stops Publish **before
+anything happens**: nothing pulled, committed or pushed (`409`). The page lists the files,
+links to your version so you can copy text, and offers **Keep GitHub's version**, which
+discards your edits of those files and pulls. Then edit again and Publish.
+
+Not a conflict: GitHub having exactly your file, or exactly what you last sent (your
+pull request was merged, and you edited the file again since).
+
+Other failures (network, token, GitHub API) show the error (`502`); your changes stay
+unpublished and Publish can be retried safely.
+
+### Setup
+
+1. Create a **fine-grained personal access token** on GitHub (Settings → Developer settings):
+   repository access *only* `GameHungry`, permissions **Contents: Read and write** and
+   **Pull requests: Read and write**, an expiry date.
+2. `make publish-token`: hidden prompt; checks with the GitHub API that the token can push,
+   writes it to `deploy/secrets/github-publish-token` (git-ignored, mode `0640`) and
+   recreates the app.
+3. Turn on **Settings → General → Pull Requests → Allow auto-merge** in the GitHub repo.
+   Without it Publish still opens the pull request and says to merge it by hand.
+
+The token is a compose secret, a file read at startup (`PUBLISH_TOKEN_FILE`): never an
+environment variable, so `docker inspect` doesn't show it. The file is yours; the container
+runs as the image's `nonroot` user and joins your group (`group_add`) to read it. Compose
+can't copy secrets into a read-only container, and a changed secret file isn't a config
+change for compose, hence `--force-recreate` in `make publish-token`. Without a token the
+clone still works (public repo) and the dashboard says Publish is off.
+
+| Variable | Set by compose to |
+|---|---|
+| `PUBLISH_REPO` | `RaulC-Pirvan/GameHungry`; unset: no clone, `-content` folder, Publish off |
+| `PUBLISH_REPO_DIR` | `/srv/repo` (the `content-repo` volume) |
+| `PUBLISH_TOKEN_FILE` | `/run/secrets/github_publish_token` |
+| `PUBLISH_AUTHOR_NAME`, `PUBLISH_AUTHOR_EMAIL` | from `.env`, optional |
+
+To start over with a fresh clone (this **loses unpublished edits**):
+`docker compose -f deploy/docker-compose.yml rm -sf app && docker volume rm gamehungry_content-repo && make up`.

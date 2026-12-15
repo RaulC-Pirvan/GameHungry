@@ -247,3 +247,15 @@ a.admin-button-primary {
   font-size: 0.8rem;
   cursor: pointer;
 }
+
+/* Unpublished changes (11.10): one row per file, with its kind and actions. */
+.admin-publish { margin: 1.5rem 0 2rem; padding: 0.5rem 1.25rem 1rem; border: 1px solid var(--line); border-radius: 6px; }
+.admin-publish h2 { margin: 0.5rem 0; font-size: 1.1rem; }
+.admin-publish .admin-notice { margin-bottom: 0.75rem; }
+.admin-changes { display: grid; gap: 0.4rem; margin: 0.5rem 0; padding: 0; list-style: none; }
+.admin-changes li { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.admin-changes .admin-actions { margin-left: auto; }
+.admin-change-added { background: #dcefdc; color: #1d5b1d; }
+.admin-change-modified { background: #f6ecd2; color: #6b4e00; }
+.admin-change-deleted { background: #fbefea; color: var(--accent); }
+button[disabled] { opacity: 0.5; cursor: not-allowed; }

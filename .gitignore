@@ -26,6 +26,8 @@ tfplan
 
 # ---- Jenkins AppRole login for OpenBao (written by make jenkins-approle) ----
 deploy/jenkins/secrets/
+# ---- Admin GitHub token for Publish (written by make publish-token) ----
+deploy/secrets/
 
 # ---- Backups (OpenBao snapshots: encrypted, but never in Git) ----
 backups/

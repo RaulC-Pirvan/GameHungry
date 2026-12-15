@@ -200,7 +200,7 @@ func TestRootRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := newHandler(s, "../../content", "", nil)
+	h, err := newHandler(s, "../../content", "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

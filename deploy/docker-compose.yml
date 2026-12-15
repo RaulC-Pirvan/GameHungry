@@ -10,7 +10,7 @@ services:
       dockerfile: Dockerfile
     image: gamehungry:dev
     command: ["serve"]
-    user: "${UID:-1000}:${GID:-1000}" # the admin changes content/ as you, like the generator writes dist/
+    # Runs as the image's nonroot user: it only writes to its own volume, not to your files.
     ports:
       - "127.0.0.1:8080:8080" # only reachable from this machine
     environment:
@@ -24,8 +24,20 @@ services:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
       AWS_EC2_METADATA_DISABLED: "true" # never wait for an EC2 metadata endpoint that isn't there
+      # Publish (11.10): the admin edits its own clone of this repo and publishes from it as a
+      # pull request. Cloned from GitHub on the first start; the preview shows the clone too.
+      PUBLISH_REPO: RaulC-Pirvan/GameHungry
+      PUBLISH_REPO_DIR: /srv/repo
+      PUBLISH_TOKEN_FILE: /run/secrets/github_publish_token
+      PUBLISH_AUTHOR_NAME: ${PUBLISH_AUTHOR_NAME:-}   # optional, from .env; commits show this author
+      PUBLISH_AUTHOR_EMAIL: ${PUBLISH_AUTHOR_EMAIL:-}
+    secrets:
+      - github_publish_token
+    # The token file is yours with mode 0640: your group lets the nonroot user read it.
+    group_add:
+      - "${GID:-1000}"
     volumes:
-      - ../content:/srv/content # read-write: the admin deletes (and later saves) reviews
+      - content-repo:/srv/repo  # the clone: survives restarts, so unpublished edits are kept
     restart: unless-stopped
     stop_grace_period: 15s    # more than the app's own 10s shutdown timeout
     # The binary checks itself: distroless has no curl or shell.
@@ -226,7 +238,12 @@ services:
 # File-based secrets: bind-mounted read-only into /run/secrets/ of the services that list them;
 # unlike environment variables they do not show in "docker inspect".
 secrets:
-  # All written by "make jenkins-approle", git-ignored.
+  # Fine-grained GitHub token for Publish (contents + pull requests: write, this repo only).
+  # Written by "make publish-token", git-ignored; empty means Publish is off. A mounted file,
+  # so docker inspect never shows it (compose can't copy secrets into a read-only container).
+  github_publish_token:
+    file: ./secrets/github-publish-token
+  # Written by "make jenkins-approle", git-ignored.
   casc_vault:
     file: ./jenkins/secrets/casc-vault.properties
   openbao_role_id:
@@ -236,6 +253,7 @@ secrets:
 
 # Named volumes: created and owned by Docker, survive "down" (but not "down -v").
 volumes:
+  content-repo:   # the admin's Git clone (11.10)
   floci-data:
   jenkins-home:
   docker-certs:

@@ -6,8 +6,58 @@
 {{with .Data.Deleted}}
 <div class="admin-notice" role="status">
   Deleted <code>{{.}}</code>. It disappears from the site at the next Publish, which commits the deletion.
-  Until then you can bring it back with <code>git restore content/reviews/{{.}}.md</code>.
+  Until then you can bring it back with <strong>Discard</strong> under “Unpublished changes”.
 </div>
+{{end}}
+
+{{with .Data.Publish}}
+<section class="admin-publish" aria-labelledby="publish-title">
+  <div class="admin-title-row">
+    <h2 id="publish-title">Unpublished changes</h2>
+    {{if .CanPublish}}
+    <form method="post" action="/admin/publish">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button type="submit" class="admin-button admin-button-primary"{{if not .Changes}} disabled{{end}}>Publish</button>
+    </form>
+    {{end}}
+  </div>
+
+  {{if and .Published .Last}}
+  <div class="admin-notice" role="status">
+    {{if .Last.Pushed}}Sent{{else}}Already sent{{end}} as
+    <a href="{{.Last.PR.URL}}" target="_blank" rel="noopener">pull request #{{.Last.PR.Number}}</a>.
+    {{if .Last.AutoMerge}}Jenkins checks it, GitHub merges it when the checks pass, and the main build deploys the site.
+    {{else}}Auto-merge is off ({{.Last.Note}}): merge it on GitHub once Jenkins is green.{{end}}
+  </div>
+  {{end}}
+  {{if .NoChange}}<div class="admin-notice" role="status">Nothing to publish: GitHub already has everything.</div>{{end}}
+  {{with .Discarded}}<div class="admin-notice" role="status">Discarded the change to <code>{{.}}</code>.</div>{{end}}
+  {{if not .CanPublish}}
+  <p class="admin-note">Publishing is off: no GitHub token. Run <code>make publish-token</code>, then <code>make up</code>.</p>
+  {{end}}
+
+  {{with .Changes}}
+  <ul class="admin-changes">
+    {{range .}}
+    <li>
+      <span class="admin-badge admin-change-{{.Kind}}">{{.Kind}}</span>
+      <code>{{.Path}}</code>
+      {{if .Sent}}<small class="admin-note" title="In the open pull request, waiting for checks and merge">sent</small>{{end}}
+      <span class="admin-actions">
+        {{with .Slug}}<a class="admin-button" href="/admin/reviews/{{.}}/edit">Edit</a>{{end}}
+        <a class="admin-button admin-button-danger" href="/admin/publish/discard?path={{.Path}}">Discard</a>
+      </span>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="admin-note">None: the site's Git repository has everything you see here.</p>
+  {{end}}
+  {{with .Last}}{{if not $.Data.Publish.Published}}
+  <p class="admin-note">Last publish: <a href="{{.PR.URL}}" target="_blank" rel="noopener">pull request #{{.PR.Number}}</a>
+    at {{.At.Format "15:04"}}{{if not .AutoMerge}}, auto-merge off: merge it on GitHub{{end}}.</p>
+  {{end}}{{end}}
+</section>
 {{end}}
 
 <ul class="admin-stats">

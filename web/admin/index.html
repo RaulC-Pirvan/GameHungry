@@ -1,5 +1,8 @@
 {{define "content"}}
-<h1>Reviews</h1>
+<div class="admin-title-row">
+  <h1>Reviews</h1>
+  <a class="admin-button admin-button-primary" href="/admin/reviews/new">New review</a>
+</div>
 <ul class="admin-stats">
   <li><strong>{{.Data.Stats.Published}}</strong> published</li>
   <li><strong>{{.Data.Stats.Drafts}}</strong> drafts</li>

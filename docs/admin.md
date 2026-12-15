@@ -29,3 +29,17 @@ warning and the login page says the admin is disabled. A malformed hash stops st
 | Other headers | `Cache-Control: no-store`, `X-Robots-Tag: noindex`, `nosniff`, `Referrer-Policy: same-origin`, CSP with `frame-ancestors 'none'` |
 
 Failed and successful logins are logged (`admin: failed login`, `admin: login`) with the client IP.
+
+## Pages
+
+| Page | URL |
+|---|---|
+| Review list (drafts and published) | `/admin/` |
+| New review | `/admin/reviews/new` |
+| Edit a review | `/admin/reviews/<slug>/edit` |
+
+The form has every frontmatter field from [content-format.md](content-format.md) and a
+Markdown textarea with a small toolbar (bold, italic, heading, link, list, quote, code;
+Ctrl+B / Ctrl+I / Ctrl+K) and a word count. Submitting checks the review with the same
+rules as the generator and lists every problem at once. The slug of an existing review
+comes from the URL and can't be changed in the form.

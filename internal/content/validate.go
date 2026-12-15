@@ -16,11 +16,17 @@ var (
 	youtubeIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)      // YouTube IDs are 11 chars
 )
 
+// ValidSlug reports whether s can be a review's file name (and URL): lowercase letters,
+// digits and single hyphens. It also rules out path tricks such as "../x".
+func ValidSlug(s string) bool {
+	return slugRe.MatchString(s)
+}
+
 // Validate checks a review against docs/content-format.md and returns all problems at once.
 func (r Review) Validate() error {
 	var errs []error
 
-	if !slugRe.MatchString(r.Slug) {
+	if !ValidSlug(r.Slug) {
 		errs = append(errs, fmt.Errorf("file name %q must be lowercase letters, digits and hyphens", r.Slug))
 	}
 	if strings.TrimSpace(r.Title) == "" {

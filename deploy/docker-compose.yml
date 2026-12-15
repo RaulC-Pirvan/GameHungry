@@ -10,13 +10,14 @@ services:
       dockerfile: Dockerfile
     image: gamehungry:dev
     command: ["serve"]
+    user: "${UID:-1000}:${GID:-1000}" # the admin changes content/ as you, like the generator writes dist/
     ports:
       - "127.0.0.1:8080:8080" # only reachable from this machine
     environment:
       # bcrypt hash of the /admin password, from .env (make admin-password). Empty: login disabled.
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
     volumes:
-      - ../content:/srv/content:ro
+      - ../content:/srv/content # read-write: the admin deletes (and later saves) reviews
     restart: unless-stopped
     stop_grace_period: 15s    # more than the app's own 10s shutdown timeout
     # The binary checks itself: distroless has no curl or shell.

@@ -3,6 +3,13 @@
   <h1>Reviews</h1>
   <a class="admin-button admin-button-primary" href="/admin/reviews/new">New review</a>
 </div>
+{{with .Data.Deleted}}
+<div class="admin-notice" role="status">
+  Deleted <code>{{.}}</code>. It disappears from the site at the next Publish, which commits the deletion.
+  Until then you can bring it back with <code>git restore content/reviews/{{.}}.md</code>.
+</div>
+{{end}}
+
 <ul class="admin-stats">
   <li><strong>{{.Data.Stats.Published}}</strong> published</li>
   <li><strong>{{.Data.Stats.Drafts}}</strong> drafts</li>

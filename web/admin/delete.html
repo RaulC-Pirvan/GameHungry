@@ -1,0 +1,25 @@
+{{define "content"}}
+{{$d := .Data}}
+<p class="admin-back"><a href="/admin/">← all reviews</a></p>
+<h1>Delete this review?</h1>
+
+<dl class="admin-facts">
+  <dt>Title</dt><dd>{{$d.Title}}</dd>
+  <dt>File</dt><dd><code>content/reviews/{{$d.Slug}}.md</code></dd>
+  <dt>Status</dt><dd><span class="admin-badge admin-badge-{{$d.Status}}">{{$d.Status}}</span></dd>
+  <dt>Date</dt><dd>{{$d.Date}}</dd>
+</dl>
+
+<div class="admin-warning">
+  <p>The file is removed from <code>content/reviews/</code> now. The next <strong>Publish</strong> commits
+  the deletion{{if eq $d.Status "published"}} and takes the review off the public site{{end}}.</p>
+  <p>Committed versions stay in the Git history and can be restored from there. A review that was
+  never committed (created here and not published yet) is gone for good.</p>
+</div>
+
+<form method="post" action="/admin/reviews/{{$d.Slug}}/delete" class="admin-form-actions">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit" class="admin-button-danger-solid">Delete {{$d.Slug}}</button>
+  <a class="admin-button" href="/admin/">Cancel</a>
+</form>
+{{end}}

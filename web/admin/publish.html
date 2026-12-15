@@ -1,0 +1,36 @@
+{{define "content"}}
+{{$d := .Data}}
+<p class="admin-back"><a href="/admin/">← all reviews</a></p>
+{{if $d.Conflict}}
+<h1>Not published: changed on GitHub too</h1>
+<div class="admin-warning">
+  <p>These files were changed here <strong>and</strong> on GitHub since the last publish.
+  Nothing was pulled, committed or pushed, and your text is still here.</p>
+</div>
+<ul class="admin-changes">
+  {{range $d.Conflict}}
+  <li>
+    <code>{{.Path}}</code>
+    {{with .Slug}}<a class="admin-button" href="/admin/reviews/{{.}}/edit">Open your version</a>{{end}}
+  </li>
+  {{end}}
+</ul>
+<p>To go on, keep GitHub's version: your edits to these files are thrown away and the newer
+files are pulled. Copy anything you want to keep first (open your version, select the text),
+then edit again on top of GitHub's version and Publish.</p>
+<form method="post" action="/admin/publish/discard" class="admin-form-actions">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{range $d.Conflict}}<input type="hidden" name="path" value="{{.Path}}">{{end}}
+  <button type="submit" class="admin-button-danger-solid">Keep GitHub's version</button>
+  <a class="admin-button" href="/admin/">Cancel</a>
+</form>
+{{else}}
+<h1>Publish failed</h1>
+<div class="admin-error-box">
+  <p>Nothing was lost: your changes are still here, unpublished.</p>
+  <code>{{$d.Message}}</code>
+</div>
+<p class="admin-note">Check the network and the GitHub token (<code>make publish-token</code>), then try again.
+A rejected push or a missing pull request is retried safely: Publish always sends everything unpublished.</p>
+{{end}}
+{{end}}

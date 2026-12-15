@@ -23,7 +23,7 @@ import (
 )
 
 // pageNames lists every admin page template; each is parsed together with base.html.
-var pageNames = []string{"index", "login", "edit", "delete", "404"}
+var pageNames = []string{"index", "login", "edit", "delete", "publish", "discard", "404"}
 
 // assetNames are the files under web/admin served at /admin/assets/.
 var assetNames = []string{"admin.css", "editor.js", "preview.js", "media.js"}
@@ -34,6 +34,7 @@ type Config struct {
 	PasswordHash string      // bcrypt hash (ADMIN_PASSWORD_HASH); empty disables logging in
 	Site         *site.Site  // the public site's templates, for the live preview
 	Media        media.Store // the media bucket; nil disables image uploads
+	Publisher    Publisher   // the Git clone ContentDir lives in; nil disables Publish
 }
 
 // Page is the data every admin template receives.
@@ -54,6 +55,7 @@ type Dashboard struct {
 	Stats   Stats
 	Reviews []content.Review // as LoadReviews returns them: newest first
 	Deleted string           // slug just deleted, for the notice; empty otherwise
+	Publish *publishPanel    // unpublished changes; nil when publishing is off
 }
 
 // Admin serves everything under /admin/.
@@ -62,6 +64,7 @@ type Admin struct {
 	aboutPath    string
 	site         *site.Site
 	media        media.Store // nil: uploads disabled
+	publisher    Publisher   // nil: Publish disabled
 	previewCSP   string      // Content-Security-Policy of the live preview page
 	passwordHash []byte      // nil: admin disabled
 	pages        map[string]*template.Template
@@ -85,6 +88,7 @@ func New(cfg Config) (*Admin, error) {
 		aboutPath:  filepath.Join(cfg.ContentDir, "about.md"),
 		site:       cfg.Site,
 		media:      cfg.Media,
+		publisher:  cfg.Publisher,
 		previewCSP: previewCSP,
 		pages:      make(map[string]*template.Template),
 		sessions:   &sessionStore{m: make(map[string]session)},
@@ -132,6 +136,9 @@ func New(cfg Config) (*Admin, error) {
 	mux.HandleFunc("POST /admin/media", a.requireAuthLimit(maxUploadBody, a.uploadImage))
 	mux.HandleFunc("GET /admin/reviews/{slug}/delete", a.requireAuth(a.confirmDelete))
 	mux.HandleFunc("POST /admin/reviews/{slug}/delete", a.requireAuth(a.deleteReview))
+	mux.HandleFunc("POST /admin/publish", a.requireAuth(a.publishContent))
+	mux.HandleFunc("GET /admin/publish/discard", a.requireAuth(a.confirmDiscard))
+	mux.HandleFunc("POST /admin/publish/discard", a.requireAuth(a.discardChanges))
 	// Anything else under /admin/, any method: the admin's own 404 (only for logged-in users).
 	mux.HandleFunc("/admin/", a.requireAuth(a.notFound))
 
@@ -161,7 +168,13 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError) // local tool: show the reason
 		return
 	}
-	d := Dashboard{Reviews: reviews}
+	panel, err := a.panel(r.URL.Query())
+	if err != nil {
+		slog.Error("admin: git status", "err", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	d := Dashboard{Reviews: reviews, Publish: panel}
 	// Set by the redirect after a delete. Only a valid slug is shown, so the URL can't inject text.
 	if s := r.URL.Query().Get("deleted"); content.ValidSlug(s) {
 		d.Deleted = s

@@ -3,6 +3,8 @@
 # --env-file: ${VAR} in the compose file comes from the root .env (when it exists).
 COMPOSE := docker compose $(if $(wildcard .env),--env-file .env) -f deploy/docker-compose.yml
 IMAGE   := gamehungry:dev
+# The app's GitHub token file (11.10): must exist for compose; empty means Publish is off.
+PUBLISH_TOKEN_FILE := deploy/secrets/github-publish-token
 # nodynamic: build the WebP encoder without its optional libwebp loader (keeps the binary static).
 export GOFLAGS := -tags=nodynamic
 TF_LOCAL := terraform -chdir=infra/envs/local
@@ -10,7 +12,7 @@ AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password discord-test deploy-local smoke-local deploys-local rollback-local bao
+.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token discord-test deploy-local smoke-local deploys-local rollback-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -45,6 +47,7 @@ image-check: image ## Build the image, then check size and non-root user
 	./scripts/check-image.sh $(IMAGE)
 
 up: ## Start the local stack in the background (rebuilds the image)
+	@mkdir -p $(dir $(PUBLISH_TOKEN_FILE)) && touch $(PUBLISH_TOKEN_FILE) && chmod 640 $(PUBLISH_TOKEN_FILE)
 	$(COMPOSE) up -d --build
 	
 down: ## Stop and remove the local stack (including the :8081 site, Jenkins and OpenBao)
@@ -109,6 +112,11 @@ secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/gith
 
 admin-password: image ## Set the /admin password (hidden prompt): writes its bcrypt hash to .env
 	@./scripts/admin-password.sh $(IMAGE)
+
+publish-token: ## Store the GitHub token the admin publishes with (hidden prompt), restart the app
+	@./scripts/publish-token.sh RaulC-Pirvan/GameHungry $(PUBLISH_TOKEN_FILE)
+	@# The app reads the token at startup, and a changed secret file is not a config change for compose.
+	$(COMPOSE) up -d --force-recreate app
 
 discord-test: ## Send a test message to the Discord webhook stored in OpenBao (secret/jenkins/discord); needs BAO_TOKEN
 	@./scripts/discord-test.sh

@@ -17,15 +17,20 @@ COPY . .
 # which makes the binary dynamic even with CGO_ENABLED=0.
 RUN CGO_ENABLED=0 GOOS=linux go build -tags nodynamic -trimpath -ldflags="-s -w" -o /out/blog ./cmd/blog
 
+# Empty mount point for the admin's Git clone (11.10). Distroless has no mkdir, so it is made
+# here and copied with its owner: a new named volume starts with the owner of its mount point.
+RUN mkdir -p /out/repo
+
 # ---------- Stage 2: minimal runtime image ----------
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 
 COPY --from=build /out/blog /blog
+COPY --from=build --chown=65532:65532 /out/repo /srv/repo
 # Guard: distroless/static has no dynamic loader, so a binary that isn't static fails the
 # build here instead of every container start. Exec form: there is no shell to run it with.
 RUN ["/blog", "help"]
 
-# Content (reviews) is mounted here at runtime; not baked into the image.
+# Content is never baked into the image: a mounted content/ folder, or the Git clone in /srv/repo.
 WORKDIR /srv
 
 USER nonroot:nonroot

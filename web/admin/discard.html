@@ -1,0 +1,23 @@
+{{define "content"}}
+{{$d := .Data}}
+<p class="admin-back"><a href="/admin/">← all reviews</a></p>
+<h1>Discard this change?</h1>
+
+<dl class="admin-facts">
+  <dt>File</dt><dd><code>{{$d.Path}}</code></dd>
+  <dt>Change</dt><dd><span class="admin-badge admin-change-{{$d.Kind}}">{{$d.Kind}}</span></dd>
+</dl>
+
+<div class="admin-warning">
+  {{if eq $d.Kind "added"}}<p>The file is new and was never published: discarding <strong>deletes it for good</strong>.</p>
+  {{else if eq $d.Kind "deleted"}}<p>The file comes back as it was last published.</p>
+  {{else}}<p>The file goes back to its last published version. Your edits since are lost.</p>{{end}}
+</div>
+
+<form method="post" action="/admin/publish/discard" class="admin-form-actions">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="path" value="{{$d.Path}}">
+  <button type="submit" class="admin-button-danger-solid">Discard</button>
+  <a class="admin-button" href="/admin/">Cancel</a>
+</form>
+{{end}}

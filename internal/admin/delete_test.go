@@ -51,7 +51,7 @@ func TestDeleteReview(t *testing.T) {
 	}
 
 	list := ta.do(http.MethodGet, "/admin/?deleted=full-game", nil, c).Body.String()
-	if !strings.Contains(list, "git restore content/reviews/full-game.md") {
+	if !strings.Contains(list, "Deleted <code>full-game</code>") {
 		t.Error("list does not show the deleted notice")
 	}
 	if strings.Contains(list, "/admin/reviews/full-game/edit") {

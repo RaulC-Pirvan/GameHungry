@@ -15,12 +15,23 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
+	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
 
 const (
 	contentDir = "../../content"
 	password   = "correct horse battery"
 )
+
+// testSite is the real public site (templates and assets), as "blog serve" passes it.
+func testSite(t *testing.T) *site.Site {
+	t.Helper()
+	s, err := site.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
 
 // testAdmin is an Admin with a known password and a clock the test moves by hand.
 type testAdmin struct {
@@ -42,7 +53,7 @@ func newTestAdminIn(t *testing.T, dir string) *testAdmin {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(Config{ContentDir: dir, PasswordHash: string(hash)})
+	a, err := New(Config{ContentDir: dir, PasswordHash: string(hash), Site: testSite(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +337,7 @@ func TestSessionExpires(t *testing.T) {
 
 // TestDisabled: with no hash configured the admin explains itself and nobody can log in.
 func TestDisabled(t *testing.T) {
-	a, err := New(Config{ContentDir: contentDir})
+	a, err := New(Config{ContentDir: contentDir, Site: testSite(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +354,7 @@ func TestDisabled(t *testing.T) {
 
 // TestBadHashRejected: a mangled hash stops startup instead of failing every login.
 func TestBadHashRejected(t *testing.T) {
-	if _, err := New(Config{ContentDir: contentDir, PasswordHash: "2a12abc"}); err == nil {
+	if _, err := New(Config{ContentDir: contentDir, PasswordHash: "2a12abc", Site: testSite(t)}); err == nil {
 		t.Error("New accepted an invalid hash")
 	}
 }

@@ -20,9 +20,9 @@ var md = goldmark.New(
 	),
 )
 
-// renderMarkdown converts Markdown to HTML.
+// RenderMarkdown converts Markdown to HTML (also used by the admin live preview).
 // Raw HTML in the source is dropped (goldmark's safe default).
-func renderMarkdown(src string) (template.HTML, error) {
+func RenderMarkdown(src string) (template.HTML, error) {
 	var buf bytes.Buffer
 	if err := md.Convert([]byte(src), &buf); err != nil {
 		return "", err

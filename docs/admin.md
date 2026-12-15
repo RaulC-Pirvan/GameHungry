@@ -43,3 +43,16 @@ Markdown textarea with a small toolbar (bold, italic, heading, link, list, quote
 Ctrl+B / Ctrl+I / Ctrl+K) and a word count. Submitting checks the review with the same
 rules as the generator and lists every problem at once. The slug of an existing review
 comes from the URL and can't be changed in the form.
+
+### Live preview
+
+Next to the form, the review is rendered by the server with the **public** review template
+(the same `site.Site` the preview and the generator use), half a second after you stop
+typing. `web/admin/preview.js` posts the form to `POST /admin/reviews/preview` into an
+iframe and keeps your scroll position. Half-written forms preview too; problems are listed
+by "Check". Without JavaScript the "Preview" button opens the same page in a new tab.
+
+The preview response is the only admin page that may be framed, and only by the admin
+itself: its CSP has `frame-ancestors 'self'` (instead of `'none'`), allows the
+`youtube-nocookie.com` embed, and allows the public layout's inline theme script by its
+SHA-256 hash (computed from `web/templates/base.html` at startup), never `'unsafe-inline'`.

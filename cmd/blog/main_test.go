@@ -190,3 +190,71 @@ func TestHealthcheckCommand(t *testing.T) {
 		t.Error("dead server reported as healthy")
 	}
 }
+
+// TestRootRouting checks "blog serve" splits /admin/ from the preview, and the preview
+// gets none of the admin's headers.
+func TestRootRouting(t *testing.T) {
+	s, err := site.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHandler(s, "../../content")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		target   string
+		status   int
+		admin    bool   // response must carry the admin headers
+		location string // expected redirect target, if any
+	}{
+		{"/admin/", http.StatusOK, true, ""},
+		{"/admin/nope", http.StatusNotFound, true, ""},
+		{"/admin", http.StatusTemporaryRedirect, false, "/admin/"},
+		{"/", http.StatusOK, false, ""},
+		{"/healthz", http.StatusOK, false, ""},
+		{"/administrator", http.StatusNotFound, false, ""}, // only the /admin/ subtree is admin
+	}
+	for _, c := range cases {
+		t.Run(c.target, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, c.target, nil))
+
+			if rec.Code != c.status {
+				t.Fatalf("status = %d, want %d", rec.Code, c.status)
+			}
+			if got := rec.Header().Get("X-Robots-Tag") != ""; got != c.admin {
+				t.Errorf("admin headers present = %v, want %v", got, c.admin)
+			}
+			if c.location != "" && rec.Header().Get("Location") != c.location {
+				t.Errorf("Location = %q, want %q", rec.Header().Get("Location"), c.location)
+			}
+		})
+	}
+}
+
+// TestGeneratedSiteHasNoAdmin: the admin lives only in "blog serve", never in dist/.
+func TestGeneratedSiteHasNoAdmin(t *testing.T) {
+	s, err := site.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(t.TempDir(), "dist")
+	if _, err := generator.Generate(s, "../../content", outDir); err != nil {
+		t.Fatal(err)
+	}
+	err = filepath.WalkDir(outDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(outDir, path)
+		if strings.Contains(rel, "admin") {
+			t.Errorf("generated site contains %s", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RaulC-Pirvan/GameHungry/internal/admin"
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
 	"github.com/RaulC-Pirvan/GameHungry/internal/generator"
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
@@ -61,7 +62,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `Usage: blog <command> [flags]
 
 Commands:
-  serve        run the local preview server
+  serve        run the local preview server, with the admin UI under /admin/
   generate     build the static site
   healthcheck  exit 0 if the server answers /healthz (for Docker)
 
@@ -138,6 +139,19 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 	return mux
 }
 
+// newHandler puts the two separate parts of "blog serve" behind one router:
+// /admin/... goes to the admin UI, everything else to the preview.
+func newHandler(s *site.Site, contentDir string) (http.Handler, error) {
+	adm, err := admin.New(contentDir)
+	if err != nil {
+		return nil, err
+	}
+	root := http.NewServeMux()
+	root.Handle("/admin/", adm) // also redirects /admin to /admin/
+	root.Handle("/", newMux(s, contentDir))
+	return root, nil
+}
+
 // serve runs the HTTP server until SIGINT/SIGTERM, then shuts down gracefully.
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
@@ -152,10 +166,14 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	handler, err := newHandler(s, *contentDir)
+	if err != nil {
+		return err
+	}
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           logRequests(newMux(s, *contentDir)),
+		Handler:           logRequests(handler),
 		ReadHeaderTimeout: 5 * time.Second, // guards against slow-header (Slowloris) clients
 	}
 

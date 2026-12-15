@@ -1,0 +1,39 @@
+/* Admin UI: plain and separate from the public site's style.css (never published). */
+:root {
+  --bg: #f6f6f4;
+  --fg: #1d1d1b;
+  --muted: #6b6b66;
+  --line: #d9d9d4;
+  --accent: #b4441e;
+  font-family: system-ui, sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+body { margin: 0; }
+
+.admin-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+
+.admin-logo { font-weight: 700; color: var(--fg); text-decoration: none; }
+.admin-logo span { color: var(--accent); }
+.admin-header nav a { margin-left: 1rem; color: var(--muted); }
+
+.admin-main { max-width: 60rem; margin: 2rem auto; padding: 0 1.5rem; }
+
+.admin-stats { display: flex; gap: 1rem; padding: 0; list-style: none; }
+.admin-stats li {
+  padding: 1rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+.admin-stats strong { display: block; font-size: 2rem; }
+
+.admin-note { color: var(--muted); }

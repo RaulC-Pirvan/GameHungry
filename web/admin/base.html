@@ -12,7 +12,7 @@
     <a class="admin-logo" href="/admin/">GameHungry <span>admin</span></a>
     {{if .CSRF}}
     <nav>
-      <a href="/admin/">dashboard</a>
+      <a href="/admin/">reviews</a>
       <a href="/" target="_blank" rel="noopener">preview ↗</a>
       <form method="post" action="/admin/logout">
         <input type="hidden" name="csrf" value="{{.CSRF}}">

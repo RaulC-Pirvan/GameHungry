@@ -12,6 +12,9 @@ services:
     command: ["serve"]
     ports:
       - "127.0.0.1:8080:8080" # only reachable from this machine
+    environment:
+      # bcrypt hash of the /admin password, from .env (make admin-password). Empty: login disabled.
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
     volumes:
       - ../content:/srv/content:ro
     restart: unless-stopped

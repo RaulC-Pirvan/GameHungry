@@ -37,3 +37,29 @@ body { margin: 0; }
 .admin-stats strong { display: block; font-size: 2rem; }
 
 .admin-note { color: var(--muted); }
+
+.admin-header nav { display: flex; align-items: center; }
+.admin-header nav form { margin-left: 1rem; }
+.admin-header nav button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.admin-login { display: flex; flex-direction: column; gap: 0.5rem; max-width: 20rem; }
+.admin-login input { padding: 0.5rem; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+.admin-login button {
+  padding: 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.admin-error { color: var(--accent); }

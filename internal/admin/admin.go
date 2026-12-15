@@ -11,17 +11,27 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
 	"github.com/RaulC-Pirvan/GameHungry/web"
 )
 
 // pageNames lists every admin page template; each is parsed together with base.html.
-var pageNames = []string{"index", "404"}
+var pageNames = []string{"index", "login", "404"}
+
+// Config is what the admin needs from its environment.
+type Config struct {
+	ContentDir   string // same folder the preview reads (content/)
+	PasswordHash string // bcrypt hash (ADMIN_PASSWORD_HASH); empty disables logging in
+}
 
 // Page is the data every admin template receives.
 type Page struct {
 	Title string // in <title>; empty means just "GameHungry admin"
+	CSRF  string // session's CSRF token; empty when logged out (hides nav and logout)
 	Data  any    // page-specific data
 }
 
@@ -33,18 +43,30 @@ type Stats struct {
 
 // Admin serves everything under /admin/.
 type Admin struct {
-	reviewsDir string
-	pages      map[string]*template.Template
-	mux        *http.ServeMux
+	reviewsDir   string
+	passwordHash []byte // nil: admin disabled
+	pages        map[string]*template.Template
+	sessions     *sessionStore
+	limiter      *loginLimiter
+	now          func() time.Time // the clock; tests replace it
+	handler      http.Handler     // routes behind cross-origin protection
 }
 
-// New parses the admin templates and registers the routes. contentDir is the same folder the
-// preview reads (content/).
-func New(contentDir string) (*Admin, error) {
+// New parses the admin templates, checks the password hash and registers the routes.
+func New(cfg Config) (*Admin, error) {
 	a := &Admin{
-		reviewsDir: filepath.Join(contentDir, "reviews"),
+		reviewsDir: filepath.Join(cfg.ContentDir, "reviews"),
 		pages:      make(map[string]*template.Template),
-		mux:        http.NewServeMux(),
+		sessions:   &sessionStore{m: make(map[string]session)},
+		limiter:    &loginLimiter{m: make(map[string]failures)},
+		now:        time.Now,
+	}
+	if cfg.PasswordHash != "" {
+		// Fail at startup on a mangled hash (e.g. "$" eaten by the shell) instead of at login.
+		if _, err := bcrypt.Cost([]byte(cfg.PasswordHash)); err != nil {
+			return nil, fmt.Errorf("ADMIN_PASSWORD_HASH is not a valid bcrypt hash: %w", err)
+		}
+		a.passwordHash = []byte(cfg.PasswordHash)
 	}
 	for _, name := range pageNames {
 		t, err := template.ParseFS(web.FS, "admin/base.html", "admin/"+name+".html")
@@ -58,28 +80,37 @@ func New(contentDir string) (*Admin, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.mux.HandleFunc("GET /admin/{$}", a.dashboard)
+	mux := http.NewServeMux()
+	// Public: the login form and the stylesheet it uses.
+	mux.HandleFunc("GET /admin/login", a.loginPage)
+	mux.HandleFunc("POST /admin/login", a.login)
 	// Only the stylesheet: the templates live in the same folder and must not be served.
-	a.mux.HandleFunc("GET /admin/assets/admin.css", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /admin/assets/admin.css", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, assets, "admin.css")
 	})
-	// Anything else under /admin/, any method: the admin's own 404.
-	a.mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
-		a.render(w, http.StatusNotFound, "404", Page{Title: "Not found", Data: r.URL.Path})
-	})
+	// Everything else needs a session.
+	mux.HandleFunc("GET /admin/{$}", a.requireAuth(a.dashboard))
+	mux.HandleFunc("POST /admin/logout", a.requireAuth(a.logout))
+	// Anything else under /admin/, any method: the admin's own 404 (only for logged-in users).
+	mux.HandleFunc("/admin/", a.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		a.render(w, http.StatusNotFound, "404", Page{Title: "Not found", CSRF: currentSession(r).csrf, Data: r.URL.Path})
+	}))
+
+	// Rejects unsafe cross-origin browser requests (Sec-Fetch-Site / Origin), login included.
+	a.handler = http.NewCrossOriginProtection().Handler(mux)
 	return a, nil
 }
 
 // ServeHTTP adds the admin's security headers, then routes the request.
 func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
-	h.Set("Cache-Control", "no-store")         // drafts and (later) sessions: never kept by browsers or proxies
+	h.Set("Cache-Control", "no-store")         // drafts and sessions: never kept by browsers or proxies
 	h.Set("X-Robots-Tag", "noindex, nofollow") // never in search engines, even if reachable
 	h.Set("X-Content-Type-Options", "nosniff") // files are only what their Content-Type says
 	h.Set("Referrer-Policy", "same-origin")    // admin URLs never leak to other sites
-	h.Set("Content-Security-Policy",           // only our own files; no framing (clickjacking on the forms to come)
+	h.Set("Content-Security-Policy",           // only our own files; no framing (clickjacking on the forms)
 		"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-	a.mux.ServeHTTP(w, r)
+	a.handler.ServeHTTP(w, r)
 }
 
 // dashboard shows how many reviews are published and how many are drafts.
@@ -98,7 +129,7 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 			st.Published++
 		}
 	}
-	a.render(w, http.StatusOK, "index", Page{Title: "Dashboard", Data: st})
+	a.render(w, http.StatusOK, "index", Page{Title: "Dashboard", CSRF: currentSession(r).csrf, Data: st})
 }
 
 // render writes an admin page with the given status. Renders into a buffer first,

@@ -97,3 +97,76 @@ body { margin: 0; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.admin-title-row { display: flex; align-items: center; justify-content: space-between; }
+.admin-button-primary,
+a.admin-button-primary {
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.admin-back a { color: var(--muted); }
+.admin-slug-inline { color: var(--muted); font-weight: 400; }
+
+.admin-form fieldset {
+  margin: 0 0 1.5rem;
+  padding: 1rem 1.25rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+.admin-form legend { padding: 0 0.4rem; font-weight: 600; }
+.admin-form label { display: block; margin: 0.9rem 0 0.3rem; font-weight: 600; font-size: 0.9rem; }
+.admin-form label small { font-weight: 400; color: var(--muted); }
+.admin-form input,
+.admin-form select,
+.admin-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+  background: #fff;
+}
+.admin-form textarea { resize: vertical; }
+.admin-form input:invalid:not(:placeholder-shown) { border-color: var(--accent); }
+.admin-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0 1rem; }
+.admin-markdown { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; line-height: 1.5; }
+.admin-form-actions { display: flex; gap: 0.5rem; align-items: center; }
+.admin-form-actions .admin-button { margin-left: 0; padding: 0.45rem 0.9rem; }
+
+.admin-toolbar { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.4rem; }
+.admin-toolbar button {
+  min-width: 2.2rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.admin-toolbar button:hover { border-color: var(--fg); }
+.admin-wordcount { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.85rem; }
+
+.admin-error-box {
+  margin-bottom: 1.5rem;
+  padding: 0.75rem 1.25rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: #fbefea;
+}
+.admin-error-box p { margin: 0 0 0.3rem; font-weight: 600; }
+.admin-notice {
+  padding: 0.75rem 1.25rem;
+  border: 1px solid #9cc89c;
+  border-radius: 6px;
+  background: #dcefdc;
+  color: #1d5b1d;
+}

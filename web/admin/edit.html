@@ -1,0 +1,110 @@
+{{define "content"}}
+{{$f := .Data.Form}}
+<p class="admin-back"><a href="/admin/">← all reviews</a></p>
+<h1>{{if $f.IsNew}}New review{{else}}Edit <span class="admin-slug-inline">{{$f.Slug}}</span>{{end}}</h1>
+
+{{with .Data.Errors}}
+<div class="admin-error-box" role="alert">
+  <p>Fix these before saving:</p>
+  <ul>{{range .}}<li>{{.}}</li>{{end}}</ul>
+</div>
+{{end}}
+{{with .Data.Notice}}<p class="admin-notice" role="status">{{.}}</p>{{end}}
+
+{{/* The action posts back to the URL that showed the form. */}}
+<form class="admin-form" method="post" action="{{if $f.IsNew}}/admin/reviews/new{{else}}/admin/reviews/{{$f.Slug}}/edit{{end}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+
+  <fieldset>
+    <legend>Review</legend>
+    {{if $f.IsNew}}
+    <label for="slug">Slug <small>file name and URL: lowercase, digits, hyphens</small></label>
+    <input id="slug" name="slug" value="{{$f.Slug}}" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="battlefield-3-campaign">
+    {{end}}
+
+    <label for="title">Title</label>
+    <input id="title" name="title" value="{{$f.Title}}" required>
+
+    <label for="subtitle">Subtitle <small>optional, one sentence</small></label>
+    <input id="subtitle" name="subtitle" value="{{$f.Subtitle}}">
+
+    <div class="admin-row">
+      <div>
+        <label for="game">Game</label>
+        <input id="game" name="game" value="{{$f.Game}}" required>
+      </div>
+      <div>
+        <label for="platforms">Platforms <small>comma-separated</small></label>
+        <input id="platforms" name="platforms" value="{{$f.Platforms}}" required placeholder="PC, PS5">
+      </div>
+    </div>
+
+    <div class="admin-row">
+      <div>
+        <label for="score">Score <small>0–10, one decimal</small></label>
+        <input id="score" name="score" type="number" min="0" max="10" step="0.1" value="{{$f.Score}}" required>
+      </div>
+      <div>
+        <label for="status">Status</label>
+        <select id="status" name="status">
+          <option value="draft"{{if eq $f.Status "draft"}} selected{{end}}>draft</option>
+          <option value="published"{{if eq $f.Status "published"}} selected{{end}}>published</option>
+        </select>
+      </div>
+      <div>
+        <label for="date">Date</label>
+        <input id="date" name="date" type="date" value="{{$f.Date}}" required>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Verdict box</legend>
+    <label for="verdict">Verdict <small>1–3 sentences</small></label>
+    <textarea id="verdict" name="verdict" rows="3" required>
+{{$f.Verdict}}</textarea>
+
+    <div class="admin-row">
+      <div>
+        <label for="pros">Pros <small>one per line</small></label>
+        <textarea id="pros" name="pros" rows="5">
+{{$f.Pros}}</textarea>
+      </div>
+      <div>
+        <label for="cons">Cons <small>one per line</small></label>
+        <textarea id="cons" name="cons" rows="5">
+{{$f.Cons}}</textarea>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Media</legend>
+    <div class="admin-row">
+      <div>
+        <label for="youtube">YouTube video ID <small>11 characters, not the URL</small></label>
+        <input id="youtube" name="youtube" value="{{$f.YouTube}}" pattern="[A-Za-z0-9_\-]{11}" placeholder="dQw4w9WgXcQ">
+      </div>
+      <div>
+        <label for="hero">Hero image <small>path; upload arrives in 11.7</small></label>
+        <input id="hero" name="hero" value="{{$f.Hero}}">
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Text</legend>
+    <label for="body">Markdown</label>
+    {{/* A browser drops one newline right after <textarea>: this one, not the body's own. */}}
+    <textarea id="body" name="body" rows="24" class="admin-markdown" data-markdown-editor spellcheck="true">
+{{$f.Body}}</textarea>
+  </fieldset>
+
+  <div class="admin-form-actions">
+    <button type="submit" class="admin-button-primary">Check</button>
+    <a class="admin-button" href="/admin/">Cancel</a>
+  </div>
+</form>
+{{end}}
+
+{{define "scripts"}}<script src="/admin/assets/editor.js" defer></script>{{end}}

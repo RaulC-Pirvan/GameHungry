@@ -20,7 +20,10 @@ import (
 )
 
 // pageNames lists every admin page template; each is parsed together with base.html.
-var pageNames = []string{"index", "login", "404"}
+var pageNames = []string{"index", "login", "edit", "404"}
+
+// assetNames are the files under web/admin served at /admin/assets/.
+var assetNames = []string{"admin.css", "editor.js"}
 
 // Config is what the admin needs from its environment.
 type Config struct {
@@ -87,20 +90,24 @@ func New(cfg Config) (*Admin, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	// Public: the login form and the stylesheet it uses.
+	// Public: the login form and the static files.
 	mux.HandleFunc("GET /admin/login", a.loginPage)
 	mux.HandleFunc("POST /admin/login", a.login)
-	// Only the stylesheet: the templates live in the same folder and must not be served.
-	mux.HandleFunc("GET /admin/assets/admin.css", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, assets, "admin.css")
-	})
+	// Only the listed files: the templates live in the same folder and must not be served.
+	for _, name := range assetNames {
+		mux.HandleFunc("GET /admin/assets/"+name, func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFileFS(w, r, assets, name)
+		})
+	}
 	// Everything else needs a session.
 	mux.HandleFunc("GET /admin/{$}", a.requireAuth(a.dashboard))
 	mux.HandleFunc("POST /admin/logout", a.requireAuth(a.logout))
+	mux.HandleFunc("GET /admin/reviews/new", a.requireAuth(a.newReviewForm))
+	mux.HandleFunc("POST /admin/reviews/new", a.requireAuth(a.submitNewReview))
+	mux.HandleFunc("GET /admin/reviews/{slug}/edit", a.requireAuth(a.editReviewForm))
+	mux.HandleFunc("POST /admin/reviews/{slug}/edit", a.requireAuth(a.submitEditReview))
 	// Anything else under /admin/, any method: the admin's own 404 (only for logged-in users).
-	mux.HandleFunc("/admin/", a.requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		a.render(w, http.StatusNotFound, "404", Page{Title: "Not found", CSRF: currentSession(r).csrf, Data: r.URL.Path})
-	}))
+	mux.HandleFunc("/admin/", a.requireAuth(a.notFound))
 
 	// Rejects unsafe cross-origin browser requests (Sec-Fetch-Site / Origin), login included.
 	a.handler = http.NewCrossOriginProtection().Handler(mux)

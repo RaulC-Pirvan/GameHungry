@@ -24,6 +24,7 @@ const (
 	bcryptCost    = 12                 // ~250 ms per hash: slow for brute force, fine for one user
 	minPassword   = 12                 // shortest password HashPassword accepts
 	maxLoginBody  = 4 << 10            // the login form is tiny; refuse bigger bodies
+	maxFormBody   = 1 << 20            // logged-in forms: a long review is ~50 KB, 1 MiB is plenty
 )
 
 // HashPassword returns the bcrypt hash to put in ADMIN_PASSWORD_HASH.
@@ -174,7 +175,17 @@ func (a *Admin) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			got := r.PostFormValue("csrf")
+			r.Body = http.MaxBytesReader(w, r.Body, maxFormBody) // before anything parses the form
+			if err := r.ParseForm(); err != nil {
+				var tooBig *http.MaxBytesError
+				if errors.As(err, &tooBig) {
+					http.Error(w, "form too large", http.StatusRequestEntityTooLarge)
+					return
+				}
+				http.Error(w, "bad form", http.StatusBadRequest)
+				return
+			}
+			got := r.PostForm.Get("csrf")
 			if subtle.ConstantTimeCompare([]byte(got), []byte(ss.csrf)) != 1 {
 				http.Error(w, "invalid CSRF token", http.StatusForbidden)
 				return

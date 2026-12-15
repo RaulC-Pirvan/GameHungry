@@ -115,3 +115,14 @@ func TestDeletedNoticeIgnoresJunk(t *testing.T) {
 		t.Error("notice shown for an invalid slug")
 	}
 }
+
+// TestDeleteConfirmationUnknown: the confirmation page of a missing review or a malformed
+// slug is the admin's 404, not an empty form.
+func TestDeleteConfirmationUnknown(t *testing.T) {
+	ta, c, _ := newFormAdmin(t)
+	for _, target := range []string{"/admin/reviews/gone/delete", "/admin/reviews/Bad_Slug/delete", "/admin/reviews/..%2Fabout/delete"} {
+		if rec := ta.do(http.MethodGet, target, nil, c); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s: status = %d, want 404", target, rec.Code)
+		}
+	}
+}

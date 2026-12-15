@@ -38,4 +38,6 @@ EXPOSE 8080
 
 # Exec form: /blog is PID 1 and receives SIGTERM directly (graceful shutdown).
 ENTRYPOINT ["/blog"]
-CMD ["serve"]
+# Inside a container 127.0.0.1 is the container itself: listen on all its interfaces, and let
+# the published port (127.0.0.1 on the host) and the compose networks decide who reaches it.
+CMD ["serve", "-addr", ":8080"]

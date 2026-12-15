@@ -14,7 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
-// cacheControl: keys contain a content hash, so a key's bytes never change.
+// cacheControl: keys contain a hash of the original, so a key's bytes never change.
 const cacheControl = "public, max-age=31536000, immutable"
 
 // S3 stores images in one bucket.
@@ -40,14 +40,14 @@ func NewS3(ctx context.Context, bucket, endpoint string) (*S3, error) {
 	return &S3{client: client, bucket: bucket}, nil
 }
 
-// Put uploads one checked image with its real type and a long cache lifetime.
-func (s *S3) Put(ctx context.Context, key string, img Image) error {
+// Put uploads one file with its real type and a long cache lifetime.
+func (s *S3) Put(ctx context.Context, key, contentType string, data []byte) error {
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:        aws.String(s.bucket),
 		Key:           aws.String(key),
-		Body:          bytes.NewReader(img.Data),
-		ContentLength: aws.Int64(int64(len(img.Data))),
-		ContentType:   aws.String(img.ContentType),
+		Body:          bytes.NewReader(data),
+		ContentLength: aws.Int64(int64(len(data))),
+		ContentType:   aws.String(contentType),
 		CacheControl:  aws.String(cacheControl),
 	})
 	if err != nil {
@@ -69,10 +69,8 @@ func (s *S3) List(ctx context.Context, prefix string) ([]Object, error) {
 			return nil, fmt.Errorf("list s3://%s/%s: %w", s.bucket, prefix, err)
 		}
 		for _, o := range page.Contents {
-			key := aws.ToString(o.Key)
 			out = append(out, Object{
-				Key:      key,
-				Path:     PathPrefix + key,
+				Key:      aws.ToString(o.Key),
 				Size:     aws.ToInt64(o.Size),
 				Modified: aws.ToTime(o.LastModified),
 			})

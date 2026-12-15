@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
+	"github.com/RaulC-Pirvan/GameHungry/internal/mediapath"
 	"github.com/RaulC-Pirvan/GameHungry/web"
 )
 
@@ -67,6 +68,10 @@ func New() (*Site, error) {
 			}
 			return path + "?v=" + v, nil
 		},
+		// srcset lists the WebP variants of an uploaded image ("" for any other path), and
+		// imageSizes says how wide images are shown, so browsers pick the smallest sharp file.
+		"srcset":     mediapath.Srcset,
+		"imageSizes": func() string { return mediapath.Sizes },
 	}
 
 	s := &Site{pages: make(map[string]*template.Template)}

@@ -82,11 +82,34 @@ inserted into the Markdown as `![name](/media/...)`.
 | Real image | the header must decode (`image.DecodeConfig`, WebP via `golang.org/x/image`) |
 | Size | at most 10 MiB (413 above the request limit) |
 | Dimensions | at most 8000 px on a side |
+| Pixels | at most 25 megapixels (decoding needs ~4 bytes a pixel) |
 
-Keys are `<slug>/<cleaned-file-name>-<10 hex of SHA-256>.<ext>`: no overwrites, and the
-bytes behind a key never change, so objects get `Cache-Control: public, max-age=31536000,
-immutable`. `blog serve` serves them at `/media/<key>` (only keys of that exact shape) so
-the previews show them; the public site will get them through the CDN in a later phase.
+**Resizing and WebP (11.8).** Each upload is decoded once (one at a time, to bound memory)
+and stored as the untouched original plus WebP variants (quality 80, Catmull-Rom downscale)
+at 480, 960, 1440 and 1920 px wide, never wider than the original:
+
+    my-game/hero-shot-<hash>.png         original, kept so variants can be remade later
+    my-game/hero-shot-<hash>-480.webp
+    my-game/hero-shot-<hash>-960.webp
+    my-game/hero-shot-<hash>-1440.webp
+    my-game/hero-shot-<hash>-1920.webp   largest: the path the review uses
+
+The hash is of the original's bytes, so keys never change and objects get
+`Cache-Control: public, max-age=31536000, immutable`. From the largest variant's path alone
+`internal/mediapath` derives the `srcset`; the hero (`srcset` template function) and
+Markdown images (a goldmark AST transformer) get `srcset` and
+`sizes="(max-width: 760px) 100vw, 760px"`, and Markdown images also `loading="lazy"`.
+Other image paths are left as they are. A 2560×1440 PNG screenshot of ~1 MB becomes
+40 KB (480 px) to 230 KB (1920 px).
+
+The encoder is `github.com/gen2brain/webp` (libwebp compiled to WASM and transpiled to Go):
+no cgo. It must be built with `-tags nodynamic`, otherwise its optional system-libwebp loader
+(purego) makes the binary dynamically linked and it can't start on distroless. The Makefile
+(`GOFLAGS`), the Dockerfile and the Jenkinsfile set the tag, and the Dockerfile runs the
+binary inside the distroless stage so a non-static build fails at `docker build`.
+
+`blog serve` serves `/media/<key>` (only keys of those two shapes) so the previews show
+them; the public site will get them through the CDN in a later phase.
 
 Configuration (compose sets it for the `app` service): `MEDIA_BUCKET`,
 `MEDIA_S3_ENDPOINT` (Floci; empty for real AWS) and the standard `AWS_*` variables.

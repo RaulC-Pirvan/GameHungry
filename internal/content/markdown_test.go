@@ -20,6 +20,12 @@ func TestRenderMarkdown(t *testing.T) {
 		{"strikethrough", "~~old~~", "<del>old</del>", ""},
 		{"autolink", "see https://example.com", `<a href="https://example.com">`, ""},
 		{"raw html dropped", "<script>alert(1)</script>", "", "<script>"},
+		{"uploaded image gets srcset",
+			"![shot](/media/g/shot-0123456789-960.webp)",
+			`srcset="/media/g/shot-0123456789-480.webp 480w, /media/g/shot-0123456789-960.webp 960w" sizes="(max-width: 760px) 100vw, 760px"`,
+			""},
+		{"any image is lazy", "![x](https://example.com/x.png)", `loading="lazy" decoding="async"`, ""},
+		{"other image has no srcset", "![x](https://example.com/x-0123456789-960.webp)", "<img", "srcset"},
 	}
 
 	for _, tc := range cases {

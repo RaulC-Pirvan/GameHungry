@@ -1,34 +1,29 @@
-// Package media checks uploaded images and stores them in the media bucket (S3; Floci locally).
-// Reviews refer to them as /media/<key>; the key is "<slug>/<name>-<hash>.<ext>".
+// Package media checks uploaded images, makes their resized WebP variants and stores them in
+// the media bucket (S3; Floci locally). Naming lives in internal/mediapath.
 package media
 
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
-	_ "image/jpeg" // registers the JPEG decoder for image.DecodeConfig
+	_ "image/jpeg" // registers the JPEG decoder for image.Decode / DecodeConfig
 	_ "image/png"  // registers the PNG decoder
 	"io"
 	"net/http"
-	"path"
-	"regexp"
-	"strings"
 	"time"
 
 	_ "golang.org/x/image/webp" // registers the WebP decoder (not in the standard library)
 )
 
 const (
-	MaxSize      = 10 << 20 // largest accepted file: 10 MiB
-	MaxDimension = 8000     // largest width or height; also bounds the memory resizing needs (11.8)
-	PathPrefix   = "/media/"
+	MaxSize      = 10 << 20   // largest accepted file: 10 MiB
+	MaxDimension = 8000       // largest width or height
+	MaxPixels    = 25_000_000 // decoding needs ~4 bytes per pixel: this caps it near 100 MB
 )
 
-// Types maps the accepted content types to the file extension stored in the key.
+// Types maps the accepted content types to the file extension of the original's key.
 var Types = map[string]string{
 	"image/jpeg": "jpg",
 	"image/png":  "png",
@@ -75,38 +70,23 @@ func Check(r io.Reader) (Image, error) {
 		return Image{}, fmt.Errorf("%w: %dx%d px is larger than %d px on a side",
 			ErrInvalid, cfg.Width, cfg.Height, MaxDimension)
 	}
+	if cfg.Width*cfg.Height > MaxPixels {
+		return Image{}, fmt.Errorf("%w: %dx%d px is more than %d megapixels",
+			ErrInvalid, cfg.Width, cfg.Height, MaxPixels/1_000_000)
+	}
 	return Image{ContentType: ct, Ext: ext, Width: cfg.Width, Height: cfg.Height, Data: data}, nil
-}
-
-var notNameChars = regexp.MustCompile(`[^a-z0-9]+`)
-
-// Key builds "<slug>/<name>-<hash>.<ext>" from the uploaded file name. The short content hash
-// makes keys unique (no overwrites) and lets the files be cached forever.
-func Key(slug, filename string, img Image) string {
-	base := strings.ToLower(path.Base(strings.ReplaceAll(filename, `\`, "/")))
-	base = strings.TrimSuffix(base, path.Ext(base))
-	name := strings.Trim(notNameChars.ReplaceAllString(base, "-"), "-")
-	if len(name) > 50 {
-		name = strings.Trim(name[:50], "-")
-	}
-	if name == "" {
-		name = "image"
-	}
-	sum := sha256.Sum256(img.Data)
-	return fmt.Sprintf("%s/%s-%s.%s", slug, name, hex.EncodeToString(sum[:])[:10], img.Ext)
 }
 
 // Object is one stored file.
 type Object struct {
 	Key      string
-	Path     string // what a review uses: /media/<key>
 	Size     int64
 	Modified time.Time
 }
 
 // Store is where images live. The S3 implementation is in s3.go; tests use a fake.
 type Store interface {
-	Put(ctx context.Context, key string, img Image) error
+	Put(ctx context.Context, key, contentType string, data []byte) error
 	List(ctx context.Context, prefix string) ([]Object, error)
 	// Get streams one object; ErrNotFound if there is no such key.
 	Get(ctx context.Context, key string) (io.ReadCloser, string, error)

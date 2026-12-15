@@ -95,7 +95,9 @@
         return;
       }
       const item = await res.json();
-      status.textContent = `Uploaded ${item.path}`;
+      const kb = (n) => `${Math.round(n / 1024)} KB`;
+      status.textContent = `Uploaded: ${item.variants.length} WebP sizes (${item.variants.join(", ")} px); ` +
+        `largest ${kb(item.size)}, original ${kb(item.original)}.`;
       await refresh();
     } catch (e) {
       status.textContent = `Upload failed: ${e.message}`;

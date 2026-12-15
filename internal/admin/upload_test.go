@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -17,19 +18,25 @@ import (
 	"github.com/RaulC-Pirvan/GameHungry/internal/media"
 )
 
-// memStore is an in-memory media.Store.
-type memStore struct{ objects map[string]media.Image }
+// memObject is one object in memStore.
+type memObject struct {
+	contentType string
+	data        []byte
+}
 
-func (m *memStore) Put(_ context.Context, key string, img media.Image) error {
-	m.objects[key] = img
+// memStore is an in-memory media.Store.
+type memStore struct{ objects map[string]memObject }
+
+func (m *memStore) Put(_ context.Context, key, contentType string, data []byte) error {
+	m.objects[key] = memObject{contentType, data}
 	return nil
 }
 
 func (m *memStore) List(_ context.Context, prefix string) ([]media.Object, error) {
 	var out []media.Object
-	for k, img := range m.objects {
+	for k, o := range m.objects {
 		if strings.HasPrefix(k, prefix) {
-			out = append(out, media.Object{Key: k, Path: media.PathPrefix + k, Size: int64(len(img.Data))})
+			out = append(out, media.Object{Key: k, Size: int64(len(o.data))})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
@@ -44,7 +51,7 @@ func (m *memStore) Get(context.Context, string) (io.ReadCloser, string, error) {
 func newMediaAdmin(t *testing.T) (*testAdmin, *http.Cookie, *memStore) {
 	t.Helper()
 	ta, c, _ := newFormAdmin(t)
-	store := &memStore{objects: map[string]media.Image{}}
+	store := &memStore{objects: map[string]memObject{}}
 	ta.media = store
 	return ta, c, store
 }
@@ -87,10 +94,21 @@ func (ta *testAdmin) upload(t *testing.T, c *http.Cookie, slug, filename string,
 	return rec
 }
 
-// TestUploadImage: a real PNG is stored under the slug and listed.
+// widePNG is a valid PNG of the given size.
+func widePNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// TestUploadImage: the original and its WebP variants are stored; the answer and the list
+// give the largest variant.
 func TestUploadImage(t *testing.T) {
 	ta, c, store := newMediaAdmin(t)
-	rec := ta.upload(t, c, "full-game", "Hero Shot.png", smallPNG(t), "")
+	rec := ta.upload(t, c, "full-game", "Hero Shot.png", widePNG(t, 1000, 500), "")
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
@@ -99,17 +117,35 @@ func TestUploadImage(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &item); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(item.Path, "/media/full-game/hero-shot-") || !strings.HasSuffix(item.Path, ".png") {
-		t.Errorf("path = %q", item.Path)
+	if !strings.HasPrefix(item.Path, "/media/full-game/hero-shot-") || !strings.HasSuffix(item.Path, "-1000.webp") {
+		t.Errorf("path = %q, want the 1000 px variant", item.Path)
 	}
-	stored, ok := store.objects[strings.TrimPrefix(item.Path, "/media/")]
-	if !ok || stored.ContentType != "image/png" {
-		t.Errorf("stored = %v %q", ok, stored.ContentType)
+	if fmt.Sprint(item.Variants) != "[480 960 1000]" || item.Original == 0 || item.Size == 0 {
+		t.Errorf("item = %+v", item)
+	}
+
+	var originals, variants int
+	for key, o := range store.objects {
+		switch {
+		case strings.HasSuffix(key, ".png") && o.contentType == "image/png":
+			originals++
+		case strings.HasSuffix(key, ".webp") && o.contentType == "image/webp":
+			variants++
+		default:
+			t.Errorf("unexpected object %q (%s)", key, o.contentType)
+		}
+	}
+	if originals != 1 || variants != 3 {
+		t.Errorf("stored %d originals and %d variants, want 1 and 3", originals, variants)
 	}
 
 	list := ta.do(http.MethodGet, "/admin/media?slug=full-game", nil, c)
-	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), item.Path) {
-		t.Errorf("list: %d %s", list.Code, list.Body)
+	var items []mediaItem
+	if err := json.Unmarshal(list.Body.Bytes(), &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Path != item.Path {
+		t.Errorf("list = %+v, want only %s", items, item.Path)
 	}
 	if empty := ta.do(http.MethodGet, "/admin/media?slug=other", nil, c).Body.String(); strings.TrimSpace(empty) != "[]" {
 		t.Errorf("other slug lists %s, want []", empty)

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -30,11 +32,17 @@ type testAdmin struct {
 // checking a password uses the cost stored in the hash.
 func newTestAdmin(t *testing.T) *testAdmin {
 	t.Helper()
+	return newTestAdminIn(t, contentDir)
+}
+
+// newTestAdminIn is newTestAdmin on another content folder.
+func newTestAdminIn(t *testing.T, dir string) *testAdmin {
+	t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(Config{ContentDir: contentDir, PasswordHash: string(hash)})
+	a, err := New(Config{ContentDir: dir, PasswordHash: string(hash)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,5 +365,74 @@ func TestHashPassword(t *testing.T) {
 	}
 	if cost, _ := bcrypt.Cost([]byte(hash)); cost != bcryptCost {
 		t.Errorf("cost = %d, want %d", cost, bcryptCost)
+	}
+}
+
+// writeReview puts one review file into dir/reviews.
+func writeReview(t *testing.T, dir, slug, title, status, date string, score float64) {
+	t.Helper()
+	md := fmt.Sprintf("---\ntitle: %q\ngame: G\nplatforms: [PC]\nscore: %v\nverdict: ok\nstatus: %s\ndate: %s\n---\nbody\n",
+		title, score, status, date)
+	if err := os.MkdirAll(filepath.Join(dir, "reviews"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "reviews", slug+".md"), []byte(md), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestReviewList: drafts and published reviews both listed, newest first, with status,
+// score, date and the edit/delete buttons; titles are HTML-escaped.
+func TestReviewList(t *testing.T) {
+	dir := t.TempDir()
+	writeReview(t, dir, "old-game", "Old Game", "published", "2025-03-01", 7.5)
+	writeReview(t, dir, "new-game", "New <b>Game</b>", "draft", "2026-02-01", 9)
+	ta := newTestAdminIn(t, dir)
+	c := ta.mustLogin(t)
+
+	rec := ta.do(http.MethodGet, "/admin/", nil, c)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"<strong>1</strong> published",
+		"<strong>1</strong> drafts",
+		`New &lt;b&gt;Game&lt;/b&gt;`,
+		`admin-badge-draft">draft<`,
+		`admin-badge-published">published<`,
+		`title="Amazing">9<`,
+		`title="Good">7.5<`,
+		`<time datetime="2026-02-01">1 Feb 2026</time>`,
+		`href="/reviews/old-game/"`,
+		`href="/admin/reviews/new-game/edit"`,
+		`href="/admin/reviews/old-game/delete"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("list does not contain %q", want)
+		}
+	}
+	if strings.Contains(body, "<b>Game</b>") {
+		t.Error("title is not escaped")
+	}
+	if strings.Index(body, "new-game/edit") > strings.Index(body, "old-game/edit") {
+		t.Error("newest review is not first")
+	}
+}
+
+// TestReviewListEmpty: no reviews folder content gives a message, not an empty table.
+func TestReviewListEmpty(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "reviews"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ta := newTestAdminIn(t, dir)
+	rec := ta.do(http.MethodGet, "/admin/", nil, ta.mustLogin(t))
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "No reviews yet") {
+		t.Errorf("status = %d, want 200 with the empty message", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "<table") {
+		t.Error("empty list renders a table")
 	}
 }

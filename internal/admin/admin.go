@@ -35,10 +35,16 @@ type Page struct {
 	Data  any    // page-specific data
 }
 
-// Stats is the dashboard's data.
+// Stats counts reviews by status.
 type Stats struct {
 	Published int
 	Drafts    int
+}
+
+// Dashboard is the data of the admin home: counts plus every review, drafts included.
+type Dashboard struct {
+	Stats   Stats
+	Reviews []content.Review // as LoadReviews returns them: newest first
 }
 
 // Admin serves everything under /admin/.
@@ -113,7 +119,8 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.handler.ServeHTTP(w, r)
 }
 
-// dashboard shows how many reviews are published and how many are drafts.
+// dashboard lists every review (drafts and published) with its counts. Content is re-read on
+// every request, like the preview, so edits made outside the admin show up on refresh.
 func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 	reviews, err := content.LoadReviews(a.reviewsDir)
 	if err != nil {
@@ -121,15 +128,15 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError) // local tool: show the reason
 		return
 	}
-	var st Stats
+	d := Dashboard{Reviews: reviews}
 	for _, rv := range reviews {
 		if rv.Status == "draft" {
-			st.Drafts++
+			d.Stats.Drafts++
 		} else {
-			st.Published++
+			d.Stats.Published++
 		}
 	}
-	a.render(w, http.StatusOK, "index", Page{Title: "Dashboard", CSRF: currentSession(r).csrf, Data: st})
+	a.render(w, http.StatusOK, "index", Page{Title: "Reviews", CSRF: currentSession(r).csrf, Data: d})
 }
 
 // render writes an admin page with the given status. Renders into a buffer first,

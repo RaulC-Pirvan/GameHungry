@@ -1,8 +1,40 @@
 {{define "content"}}
-<h1>Dashboard</h1>
+<h1>Reviews</h1>
 <ul class="admin-stats">
-  <li><strong>{{.Data.Published}}</strong> published</li>
-  <li><strong>{{.Data.Drafts}}</strong> drafts</li>
+  <li><strong>{{.Data.Stats.Published}}</strong> published</li>
+  <li><strong>{{.Data.Stats.Drafts}}</strong> drafts</li>
 </ul>
-<p class="admin-note">Review list, editor and publishing arrive in the next tasks (11.3–11.10).</p>
+
+{{with .Data.Reviews}}
+<table class="admin-table">
+  <thead>
+    <tr>
+      <th scope="col">Title</th>
+      <th scope="col">Status</th>
+      <th scope="col" class="num">Score</th>
+      <th scope="col">Date</th>
+      <th scope="col"><span class="visually-hidden">Actions</span></th>
+    </tr>
+  </thead>
+  <tbody>
+    {{range .}}
+    <tr>
+      <td>
+        <a href="/reviews/{{.Slug}}/" target="_blank" rel="noopener" title="Open in the preview">{{.Title}}</a>
+        <small class="admin-slug">{{.Slug}}</small>
+      </td>
+      <td><span class="admin-badge admin-badge-{{.Status}}">{{.Status}}</span></td>
+      <td class="num" title="{{.ScoreLabel}}">{{.ScoreText}}</td>
+      <td><time datetime="{{.Date.Format "2006-01-02"}}">{{.Date.Format "2 Jan 2006"}}</time></td>
+      <td class="admin-actions">
+        <a class="admin-button" href="/admin/reviews/{{.Slug}}/edit">Edit</a>
+        <a class="admin-button admin-button-danger" href="/admin/reviews/{{.Slug}}/delete">Delete</a>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="admin-note">No reviews yet in <code>content/reviews/</code>.</p>
+{{end}}
 {{end}}

@@ -12,6 +12,7 @@
 {{with .Data.Notice}}<p class="admin-notice" role="status">{{.}}</p>{{end}}
 
 {{/* The action posts back to the URL that showed the form. */}}
+<div class="admin-editor">
 <form class="admin-form" method="post" action="{{if $f.IsNew}}/admin/reviews/new{{else}}/admin/reviews/{{$f.Slug}}/edit{{end}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
 
@@ -102,9 +103,17 @@
 
   <div class="admin-form-actions">
     <button type="submit" class="admin-button-primary">Check</button>
+    {{/* Posts the same fields to the preview. Without JS it opens a new tab; preview.js
+         turns it into the live panel next to the form. */}}
+    <button type="submit" class="admin-button" formaction="/admin/reviews/preview" formtarget="admin-preview"
+      formnovalidate data-preview-button>Preview</button>
     <a class="admin-button" href="/admin/">Cancel</a>
   </div>
 </form>
+</div>
 {{end}}
 
-{{define "scripts"}}<script src="/admin/assets/editor.js" defer></script>{{end}}
+{{define "scripts"}}
+<script src="/admin/assets/editor.js" defer></script>
+<script src="/admin/assets/preview.js" defer></script>
+{{end}}

@@ -88,7 +88,7 @@ func ParseReview(data []byte) (Review, error) {
 	r.Body = string(body)
 
 	// NEW: render the Markdown body to HTML.
-	if r.HTML, err = renderMarkdown(r.Body); err != nil {
+	if r.HTML, err = RenderMarkdown(r.Body); err != nil {
 		return r, fmt.Errorf("markdown: %w", err)
 	}
 	return r, nil
@@ -125,7 +125,7 @@ func LoadAbout(path string) (About, error) {
 	a.Body = string(body)
 
 	// Render the Markdown body to HTML.
-	if a.HTML, err = renderMarkdown(a.Body); err != nil {
+	if a.HTML, err = RenderMarkdown(a.Body); err != nil {
 		return a, fmt.Errorf("%s: markdown: %w", filepath.Base(path), err)
 	}
 

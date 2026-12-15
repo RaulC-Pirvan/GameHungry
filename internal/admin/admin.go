@@ -5,6 +5,7 @@ package admin
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
+	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 	"github.com/RaulC-Pirvan/GameHungry/web"
 )
 
@@ -23,12 +25,13 @@ import (
 var pageNames = []string{"index", "login", "edit", "404"}
 
 // assetNames are the files under web/admin served at /admin/assets/.
-var assetNames = []string{"admin.css", "editor.js"}
+var assetNames = []string{"admin.css", "editor.js", "preview.js"}
 
 // Config is what the admin needs from its environment.
 type Config struct {
-	ContentDir   string // same folder the preview reads (content/)
-	PasswordHash string // bcrypt hash (ADMIN_PASSWORD_HASH); empty disables logging in
+	ContentDir   string     // same folder the preview reads (content/)
+	PasswordHash string     // bcrypt hash (ADMIN_PASSWORD_HASH); empty disables logging in
+	Site         *site.Site // the public site's templates, for the live preview
 }
 
 // Page is the data every admin template receives.
@@ -53,6 +56,9 @@ type Dashboard struct {
 // Admin serves everything under /admin/.
 type Admin struct {
 	reviewsDir   string
+	aboutPath    string
+	site         *site.Site
+	previewCSP   string // Content-Security-Policy of the live preview page
 	passwordHash []byte // nil: admin disabled
 	pages        map[string]*template.Template
 	sessions     *sessionStore
@@ -63,8 +69,18 @@ type Admin struct {
 
 // New parses the admin templates, checks the password hash and registers the routes.
 func New(cfg Config) (*Admin, error) {
+	if cfg.Site == nil {
+		return nil, errors.New("admin: Config.Site is required")
+	}
+	previewCSP, err := buildPreviewCSP()
+	if err != nil {
+		return nil, err
+	}
 	a := &Admin{
 		reviewsDir: filepath.Join(cfg.ContentDir, "reviews"),
+		aboutPath:  filepath.Join(cfg.ContentDir, "about.md"),
+		site:       cfg.Site,
+		previewCSP: previewCSP,
 		pages:      make(map[string]*template.Template),
 		sessions:   &sessionStore{m: make(map[string]session)},
 		limiter:    &loginLimiter{m: make(map[string]failures)},
@@ -106,6 +122,7 @@ func New(cfg Config) (*Admin, error) {
 	mux.HandleFunc("POST /admin/reviews/new", a.requireAuth(a.submitNewReview))
 	mux.HandleFunc("GET /admin/reviews/{slug}/edit", a.requireAuth(a.editReviewForm))
 	mux.HandleFunc("POST /admin/reviews/{slug}/edit", a.requireAuth(a.submitEditReview))
+	mux.HandleFunc("POST /admin/reviews/preview", a.requireAuth(a.previewReview))
 	// Anything else under /admin/, any method: the admin's own 404 (only for logged-in users).
 	mux.HandleFunc("/admin/", a.requireAuth(a.notFound))
 

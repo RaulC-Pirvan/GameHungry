@@ -104,7 +104,10 @@
   const form = area.form;
   let dirty = false;
   form.addEventListener("input", () => { dirty = true; });
-  form.addEventListener("submit", () => { dirty = false; });
+  form.addEventListener("submit", (e) => {
+    // The live preview submits too (into its iframe): that sends nothing for good.
+    if (!e.submitter || !("previewButton" in e.submitter.dataset)) dirty = false;
+  });
   window.addEventListener("beforeunload", (e) => {
     if (dirty) e.preventDefault();
   });

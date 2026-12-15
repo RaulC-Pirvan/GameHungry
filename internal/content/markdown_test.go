@@ -24,7 +24,7 @@ func TestRenderMarkdown(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := renderMarkdown(tc.input)
+			got, err := RenderMarkdown(tc.input)
 			if err != nil {
 				t.Fatal(err)
 			}

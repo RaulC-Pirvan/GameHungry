@@ -147,7 +147,7 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 // newHandler puts the two separate parts of "blog serve" behind one router:
 // /admin/... goes to the admin UI, everything else to the preview.
 func newHandler(s *site.Site, contentDir, passwordHash string) (http.Handler, error) {
-	adm, err := admin.New(admin.Config{ContentDir: contentDir, PasswordHash: passwordHash})
+	adm, err := admin.New(admin.Config{ContentDir: contentDir, PasswordHash: passwordHash, Site: s})
 	if err != nil {
 		return nil, err
 	}

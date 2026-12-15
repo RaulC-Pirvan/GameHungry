@@ -207,3 +207,80 @@ func TestEditPageHasUpload(t *testing.T) {
 		t.Error("the file input has a name: it would be sent with the review form")
 	}
 }
+
+// failingStore is a media bucket that refuses every call.
+type failingStore struct{ memStore }
+
+func (f *failingStore) Put(context.Context, string, string, []byte) error {
+	return fmt.Errorf("SlowDown: please reduce your request rate")
+}
+
+func (f *failingStore) List(context.Context, string) ([]media.Object, error) {
+	return nil, fmt.Errorf("connection refused")
+}
+
+// TestUploadNoFile: a form without the "image" part says so (400) instead of failing later.
+func TestUploadNoFile(t *testing.T) {
+	ta, c, store := newMediaAdmin(t)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("csrf", csrfToken(t, ta.do(http.MethodGet, "/admin/", nil, c).Body.String()))
+	_ = mw.WriteField("slug", "full-game")
+	_ = mw.Close()
+	req := httptest.NewRequest(http.MethodPost, "/admin/media", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.AddCookie(c)
+	rec := ta.serve(req)
+
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `no file in the \"image\" field`) {
+		t.Errorf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if len(store.objects) != 0 {
+		t.Error("something was stored")
+	}
+}
+
+// TestUploadCorruptImage: a PNG whose header is fine but whose pixels are cut off passes the
+// header checks and fails decoding: 422 like any invalid image, and nothing is stored.
+func TestUploadCorruptImage(t *testing.T) {
+	ta, c, store := newMediaAdmin(t)
+	png := smallPNG(t)
+	rec := ta.upload(t, c, "full-game", "cut.png", png[:len(png)-20], "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "could not decode") {
+		t.Errorf("status = %d, body = %s, want 422 with the decode error", rec.Code, rec.Body)
+	}
+	if len(store.objects) != 0 {
+		t.Errorf("%d objects stored from a corrupt image", len(store.objects))
+	}
+}
+
+// TestUploadBucketFails: when the bucket refuses, the answer is 502 with the bucket's reason,
+// so the editor can tell "your file is wrong" from "storage is down".
+func TestUploadBucketFails(t *testing.T) {
+	ta, c, _ := newFormAdmin(t)
+	ta.media = &failingStore{}
+	rec := ta.upload(t, c, "full-game", "shot.png", smallPNG(t), "")
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "did not accept the file: SlowDown") {
+		t.Errorf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+}
+
+// TestListImagesErrors: listing needs a bucket, a valid slug and a reachable bucket; each
+// failure has its own status and a JSON error for media.js.
+func TestListImagesErrors(t *testing.T) {
+	ta, c, _ := newFormAdmin(t)
+	check := func(name, target string, status int, want string) {
+		t.Helper()
+		rec := ta.do(http.MethodGet, target, nil, c)
+		var got struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != status || !strings.Contains(got.Error, want) {
+			t.Errorf("%s: status = %d, body = %s; want %d with %q", name, rec.Code, rec.Body, status, want)
+		}
+	}
+	check("no bucket", "/admin/media?slug=full-game", http.StatusServiceUnavailable, "MEDIA_BUCKET is not set")
+	ta.media = &failingStore{}
+	check("bad slug", "/admin/media?slug=../etc", http.StatusBadRequest, "valid slug")
+	check("bucket down", "/admin/media?slug=full-game", http.StatusBadGateway, "connection refused")
+}

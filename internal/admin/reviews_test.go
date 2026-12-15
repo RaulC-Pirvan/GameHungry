@@ -409,3 +409,73 @@ func reviewsEqual(a, b content.Review) bool {
 		strings.Join(a.Cons, "|") == strings.Join(b.Cons, "|") && a.Hero == b.Hero &&
 		a.YouTube == b.YouTube && a.Status == b.Status && a.Date.Equal(b.Date) && a.Body == b.Body
 }
+
+// TestCreateExistingSlug: "New review" with the slug of an existing review is listed as a
+// problem (422), keeps the typed text and never touches the existing file. (A file appearing
+// between that check and the write is caught by writeFileAtomic: TestWriteFileAtomicNoOverwrite.)
+func TestCreateExistingSlug(t *testing.T) {
+	ta, c, dir := newFormAdmin(t)
+	form := validForm()
+	form.Set("slug", "full-game")
+	rec := ta.do(http.MethodPost, "/admin/reviews/new", withCSRF(t, ta, c, form), c)
+
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `the slug &#34;full-game&#34; already exists`) {
+		t.Errorf("status = %d, want 422 with the explanation", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `value="New Game Review"`) {
+		t.Error("the typed text was lost")
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "reviews", "full-game.md")); string(data) != fullReview {
+		t.Error("the existing review was changed")
+	}
+	noTempFiles(t, dir)
+}
+
+// TestCreateMissingScore: an empty score is its own problem, not a parse error.
+func TestCreateMissingScore(t *testing.T) {
+	ta, c, _ := newFormAdmin(t)
+	form := validForm()
+	form.Set("score", "  ")
+	rec := ta.do(http.MethodPost, "/admin/reviews/new", withCSRF(t, ta, c, form), c)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "score is required") {
+		t.Errorf("status = %d, want 422 with %q", rec.Code, "score is required")
+	}
+}
+
+// TestEditInvalidKeepsFile: an invalid edit of an existing review lists the problems, keeps
+// what was typed and leaves the file as it was.
+func TestEditInvalidKeepsFile(t *testing.T) {
+	ta, c, dir := newFormAdmin(t)
+	form := validForm()
+	form.Set("version", editVersion(t, ta, c, "full-game"))
+	form.Set("title", "Half-edited")
+	form.Set("score", "11")
+	form.Set("date", "yesterday")
+	rec := ta.do(http.MethodPost, "/admin/reviews/full-game/edit", withCSRF(t, ta, c, form), c)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`value="Half-edited"`, "score", "date"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page does not contain %q", want)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "reviews", "full-game.md")); string(data) != fullReview {
+		t.Error("an invalid edit changed the file")
+	}
+}
+
+// TestEditMissingReview: saving a review that doesn't exist (deleted in another tab) is a 404
+// and doesn't create it: only "New review" creates files.
+func TestEditMissingReview(t *testing.T) {
+	ta, c, dir := newFormAdmin(t)
+	rec := ta.do(http.MethodPost, "/admin/reviews/gone/edit", withCSRF(t, ta, c, validForm()), c)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.Code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "reviews", "gone.md")); !os.IsNotExist(err) {
+		t.Error("editing a missing review created it")
+	}
+}

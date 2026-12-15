@@ -87,10 +87,23 @@
         <input id="youtube" name="youtube" value="{{$f.YouTube}}" pattern="[A-Za-z0-9_\-]{11}" placeholder="dQw4w9WgXcQ">
       </div>
       <div>
-        <label for="hero">Hero image <small>path; upload arrives in 11.7</small></label>
+        <label for="hero">Hero image <small>path, e.g. from an upload below</small></label>
         <input id="hero" name="hero" value="{{$f.Hero}}">
       </div>
     </div>
+
+    {{if .Data.MediaEnabled}}
+    {{/* media.js shows this; the file input has no name, so it is never sent with the review. */}}
+    <div class="admin-media" data-media data-slug="{{if not $f.IsNew}}{{$f.Slug}}{{end}}" hidden>
+      <label for="media-file">Upload an image <small>JPEG, PNG or WebP · up to 10 MiB and 8000 px a side</small></label>
+      <input id="media-file" type="file" accept="image/jpeg,image/png,image/webp" data-media-input>
+      <p class="admin-media-status" data-media-status aria-live="polite"></p>
+      <ul class="admin-media-list" data-media-list></ul>
+    </div>
+    <noscript><p class="admin-note">Uploading images needs JavaScript.</p></noscript>
+    {{else}}
+    <p class="admin-note">Image uploads are disabled: <code>MEDIA_BUCKET</code> is not set.</p>
+    {{end}}
   </fieldset>
 
   <fieldset>
@@ -116,4 +129,5 @@
 {{define "scripts"}}
 <script src="/admin/assets/editor.js" defer></script>
 <script src="/admin/assets/preview.js" defer></script>
+<script src="/admin/assets/media.js" defer></script>
 {{end}}

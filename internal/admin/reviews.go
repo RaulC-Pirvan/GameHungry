@@ -38,9 +38,10 @@ type reviewForm struct {
 
 // editData is what edit.html receives.
 type editData struct {
-	Form   reviewForm
-	Errors []string // problems to fix; empty when the form is valid
-	Notice string   // shown when the form is valid
+	Form         reviewForm
+	Errors       []string // problems to fix; empty when the form is valid
+	Notice       string   // shown when the form is valid
+	MediaEnabled bool     // a media bucket is configured
 }
 
 // formFromReview fills the form from a review loaded from disk.
@@ -226,6 +227,7 @@ func (a *Admin) renderEdit(w http.ResponseWriter, r *http.Request, status int, d
 	if !d.Form.IsNew {
 		title = "Edit " + d.Form.Slug
 	}
+	d.MediaEnabled = a.media != nil
 	a.render(w, status, "edit", Page{Title: title, CSRF: currentSession(r).csrf, Data: d})
 }
 

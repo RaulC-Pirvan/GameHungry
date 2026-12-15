@@ -16,6 +16,14 @@ services:
     environment:
       # bcrypt hash of the /admin password, from .env (make admin-password). Empty: login disabled.
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      # Image uploads (11.7) go to the media bucket in Floci (created by make tf-apply).
+      MEDIA_BUCKET: gamehungry-local-media
+      MEDIA_S3_ENDPOINT: http://floci:4566
+      AWS_REGION: eu-central-1
+      # Floci does not check credentials (IAM is not enforced), it only needs some. Not secrets.
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_EC2_METADATA_DISABLED: "true" # never wait for an EC2 metadata endpoint that isn't there
     volumes:
       - ../content:/srv/content # read-write: the admin deletes (and later saves) reviews
     restart: unless-stopped

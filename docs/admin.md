@@ -68,3 +68,28 @@ review that was never committed is gone for good.
 
 For this the `app` service mounts `content/` read-write and runs with your UID
 (`user: "${UID:-1000}:${GID:-1000}"`), so files it changes stay yours.
+
+### Images
+
+The Media section of the form uploads images to the media bucket (`gamehungry-local-media`
+in Floci, created by `make tf-apply`) with `POST /admin/media`; `media.js` sends it with
+`fetch`, so a half-written review is not lost. Each image can then be used as the hero or
+inserted into the Markdown as `![name](/media/...)`.
+
+| Check | Rule |
+|---|---|
+| Type | detected from the file's bytes (`http.DetectContentType`), not its name or the browser's header: JPEG, PNG or WebP only |
+| Real image | the header must decode (`image.DecodeConfig`, WebP via `golang.org/x/image`) |
+| Size | at most 10 MiB (413 above the request limit) |
+| Dimensions | at most 8000 px on a side |
+
+Keys are `<slug>/<cleaned-file-name>-<10 hex of SHA-256>.<ext>`: no overwrites, and the
+bytes behind a key never change, so objects get `Cache-Control: public, max-age=31536000,
+immutable`. `blog serve` serves them at `/media/<key>` (only keys of that exact shape) so
+the previews show them; the public site will get them through the CDN in a later phase.
+
+Configuration (compose sets it for the `app` service): `MEDIA_BUCKET`,
+`MEDIA_S3_ENDPOINT` (Floci; empty for real AWS) and the standard `AWS_*` variables.
+Floci does not check credentials, so compose passes dummy ones; production will need a
+role allowed only `s3:PutObject`/`s3:ListBucket`/`s3:GetObject` on the media bucket.
+Without `MEDIA_BUCKET` uploads are off and the form says so.

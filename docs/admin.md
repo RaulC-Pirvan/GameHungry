@@ -41,9 +41,26 @@ Failed and successful logins are logged (`admin: failed login`, `admin: login`) 
 
 The form has every frontmatter field from [content-format.md](content-format.md) and a
 Markdown textarea with a small toolbar (bold, italic, heading, link, list, quote, code;
-Ctrl+B / Ctrl+I / Ctrl+K) and a word count. Submitting checks the review with the same
-rules as the generator and lists every problem at once. The slug of an existing review
-comes from the URL and can't be changed in the form.
+Ctrl+B / Ctrl+I / Ctrl+K) and a word count. The slug of an existing review comes from the
+URL and can't be changed in the form.
+
+### Saving
+
+**Save** checks the review with the same rules as the generator and lists every problem at
+once (422, typed text kept). A valid review is written to `content/reviews/<slug>.md` in
+the hand-written format (`content.Review.Marshal`): fields in the order of
+[content-format.md](content-format.md), strings in double quotes, platforms inline, pros and
+cons one per line, a blank line, the body, one final newline. Opening and saving a review
+without changes rewrites the same bytes.
+
+- The written text is parsed and validated again before it touches the disk.
+- Writes are atomic: a temp file in the same folder, `fsync`, then `rename`. A new review is
+  `link`ed instead, which fails if the file exists, so it never replaces another review.
+- The edit form carries the SHA-256 of the file it was opened from. If the file changed on
+  disk since (an editor, `git pull`, another tab), Save answers 409 and keeps your text
+  instead of overwriting the other change.
+- After saving, the browser is redirected to the edit page (refresh doesn't post again).
+  The next Publish (11.10) commits the file.
 
 ### Live preview
 
@@ -51,7 +68,7 @@ Next to the form, the review is rendered by the server with the **public** revie
 (the same `site.Site` the preview and the generator use), half a second after you stop
 typing. `web/admin/preview.js` posts the form to `POST /admin/reviews/preview` into an
 iframe and keeps your scroll position. Half-written forms preview too; problems are listed
-by "Check". Without JavaScript the "Preview" button opens the same page in a new tab.
+by "Save". Without JavaScript the "Preview" button opens the same page in a new tab.
 
 The preview response is the only admin page that may be framed, and only by the admin
 itself: its CSP has `frame-ancestors 'self'` (instead of `'none'`), allows the

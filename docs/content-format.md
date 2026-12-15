@@ -22,6 +22,9 @@ A YAML frontmatter block between `---` lines, followed by the review body in Mar
 
     Review text in Markdown...
 
+The admin's Save writes exactly this layout (every field, in the order of the table below,
+strings in double quotes), so files written by hand and by the admin look the same.
+
 ## Fields
 
 | Field       | Type            | Required | Rules                                  |

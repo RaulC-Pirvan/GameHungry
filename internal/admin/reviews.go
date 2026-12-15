@@ -19,7 +19,8 @@ const dateLayout = "2006-01-02" // the frontmatter date format and <input type="
 // reviewForm holds the form fields as typed, so an invalid value (score "abc") is shown
 // back to the user unchanged instead of being lost in a conversion.
 type reviewForm struct {
-	IsNew     bool // create form: the slug is editable and must not exist yet
+	IsNew     bool   // create form: the slug is editable and must not exist yet
+	Version   string // fileVersion of the file when the edit form was opened
 	Slug      string
 	Title     string
 	Subtitle  string
@@ -70,6 +71,7 @@ func formFromRequest(r *http.Request) reviewForm {
 		return strings.ReplaceAll(r.PostFormValue(name), "\r\n", "\n")
 	}
 	return reviewForm{
+		Version:   r.PostFormValue("version"),
 		Slug:      strings.TrimSpace(v("slug")),
 		Title:     v("title"),
 		Subtitle:  v("subtitle"),
@@ -150,25 +152,30 @@ func (a *Admin) reviewPath(slug string) string {
 	return filepath.Join(a.reviewsDir, slug+".md")
 }
 
-// loadForEdit loads the review named in the URL; false (and a 404 already written) if
-// the slug is malformed or there is no such file.
-func (a *Admin) loadForEdit(w http.ResponseWriter, r *http.Request) (content.Review, bool) {
+// loadForEdit loads the review named in the URL and the version of its file; false (and a 404
+// already written) if the slug is malformed or there is no such file.
+func (a *Admin) loadForEdit(w http.ResponseWriter, r *http.Request) (content.Review, string, bool) {
 	slug := r.PathValue("slug")
 	if !content.ValidSlug(slug) {
 		a.notFound(w, r)
-		return content.Review{}, false
+		return content.Review{}, "", false
 	}
-	rv, err := content.LoadReview(a.reviewPath(slug))
+	data, err := os.ReadFile(a.reviewPath(slug))
 	if errors.Is(err, os.ErrNotExist) {
 		a.notFound(w, r)
-		return content.Review{}, false
+		return content.Review{}, "", false
+	}
+	var rv content.Review
+	if err == nil {
+		rv, err = content.ParseReview(data)
 	}
 	if err != nil {
 		slog.Error("admin: load review", "slug", slug, "err", err)
-		http.Error(w, err.Error(), http.StatusInternalServerError) // local tool: show the reason
-		return content.Review{}, false
+		http.Error(w, slug+".md: "+err.Error(), http.StatusInternalServerError) // local tool: show the reason
+		return content.Review{}, "", false
 	}
-	return rv, true
+	rv.Slug = slug
+	return rv, fileVersion(data), true
 }
 
 // newReviewForm shows an empty form: draft, dated today.
@@ -177,48 +184,84 @@ func (a *Admin) newReviewForm(w http.ResponseWriter, r *http.Request) {
 	a.renderEdit(w, r, http.StatusOK, editData{Form: f})
 }
 
-// editReviewForm shows the form filled from the review's file.
+// editReviewForm shows the form filled from the review's file (and a notice after a save).
 func (a *Admin) editReviewForm(w http.ResponseWriter, r *http.Request) {
-	rv, ok := a.loadForEdit(w, r)
+	rv, version, ok := a.loadForEdit(w, r)
 	if !ok {
 		return
 	}
-	a.renderEdit(w, r, http.StatusOK, editData{Form: formFromReview(rv)})
+	f := formFromReview(rv)
+	f.Version = version
+	d := editData{Form: f}
+	if r.URL.Query().Has("saved") {
+		d.Notice = fmt.Sprintf("Saved content/reviews/%s.md. The next Publish commits it.", rv.Slug)
+	}
+	a.renderEdit(w, r, http.StatusOK, d)
 }
 
-// submitNewReview checks a new review; the slug must be free.
+// submitNewReview validates a new review and creates its file; an existing slug is refused.
 func (a *Admin) submitNewReview(w http.ResponseWriter, r *http.Request) {
 	f := formFromRequest(r)
 	f.IsNew = true
-	_, problems := f.review()
+	f.Version = ""
+	rv, problems := f.review()
 	if content.ValidSlug(f.Slug) {
 		if _, err := os.Stat(a.reviewPath(f.Slug)); err == nil {
 			problems = append(problems, fmt.Sprintf("a review with the slug %q already exists", f.Slug))
 		}
 	}
-	a.answerSubmit(w, r, f, problems)
-}
-
-// submitEditReview checks an edited review. The slug comes from the URL, never the form.
-func (a *Admin) submitEditReview(w http.ResponseWriter, r *http.Request) {
-	rv, ok := a.loadForEdit(w, r)
-	if !ok {
-		return
-	}
-	f := formFromRequest(r)
-	f.Slug = rv.Slug
-	_, problems := f.review()
-	a.answerSubmit(w, r, f, problems)
-}
-
-// answerSubmit shows the form again: with the problems (422) or as valid (200).
-// Writing the file is task 11.9; until then a valid form is only reported as valid.
-func (a *Admin) answerSubmit(w http.ResponseWriter, r *http.Request, f reviewForm, problems []string) {
 	if len(problems) > 0 {
 		a.renderEdit(w, r, http.StatusUnprocessableEntity, editData{Form: f, Errors: problems})
 		return
 	}
-	a.renderEdit(w, r, http.StatusOK, editData{Form: f, Notice: "The review is valid. Saving it to disk arrives in task 11.9."})
+	a.save(w, r, f, rv, false)
+}
+
+// submitEditReview validates an edited review and replaces its file, unless the file changed
+// on disk since the form was opened. The slug comes from the URL, never the form.
+func (a *Admin) submitEditReview(w http.ResponseWriter, r *http.Request) {
+	current, version, ok := a.loadForEdit(w, r)
+	if !ok {
+		return
+	}
+	f := formFromRequest(r)
+	f.Slug = current.Slug
+	rv, problems := f.review()
+	if len(problems) > 0 {
+		a.renderEdit(w, r, http.StatusUnprocessableEntity, editData{Form: f, Errors: problems})
+		return
+	}
+	if f.Version != version {
+		// Someone (an editor, git, another tab) changed the file: never overwrite that silently.
+		a.renderEdit(w, r, http.StatusConflict, editData{Form: f, Errors: []string{
+			"content/reviews/" + current.Slug + ".md changed on disk after you opened this form. " +
+				"Your text is kept below: copy what you need, then reload the page to get the current file.",
+		}})
+		return
+	}
+	a.save(w, r, f, rv, true)
+}
+
+// save writes the review file and redirects to its edit page (Post/Redirect/Get), so a
+// browser refresh does not post the form again.
+func (a *Admin) save(w http.ResponseWriter, r *http.Request, f reviewForm, rv content.Review, overwrite bool) {
+	data, err := encodeReview(rv)
+	if err == nil {
+		err = writeFileAtomic(a.reviewPath(rv.Slug), data, overwrite)
+	}
+	if errors.Is(err, errExists) {
+		a.renderEdit(w, r, http.StatusConflict, editData{Form: f, Errors: []string{
+			fmt.Sprintf("a review with the slug %q already exists", rv.Slug),
+		}})
+		return
+	}
+	if err != nil {
+		slog.Error("admin: save review", "slug", rv.Slug, "err", err)
+		a.renderEdit(w, r, http.StatusInternalServerError, editData{Form: f, Errors: []string{"saving failed: " + err.Error()}})
+		return
+	}
+	slog.Info("admin: review saved", "slug", rv.Slug, "new", !overwrite, "bytes", len(data))
+	http.Redirect(w, r, "/admin/reviews/"+rv.Slug+"/edit?saved=1", http.StatusSeeOther)
 }
 
 // renderEdit renders the create/edit page.

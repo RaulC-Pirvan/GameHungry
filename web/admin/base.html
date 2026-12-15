@@ -1,0 +1,22 @@
+{{define "base"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{if .Title}}{{.Title}} · {{end}}GameHungry admin</title>
+  <link rel="stylesheet" href="/admin/assets/admin.css">
+</head>
+<body>
+  <header class="admin-header">
+    <a class="admin-logo" href="/admin/">GameHungry <span>admin</span></a>
+    <nav>
+      <a href="/admin/">dashboard</a>
+      <a href="/" target="_blank" rel="noopener">preview ↗</a>
+    </nav>
+  </header>
+  <main class="admin-main">
+    {{template "content" .}}
+  </main>
+</body>
+</html>{{end}}

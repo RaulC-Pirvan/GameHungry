@@ -21,6 +21,27 @@ hash (cost 12) is stored. Keep the single quotes in `.env`: the hash contains `$
 Without `ADMIN_PASSWORD_HASH` the server still starts (the preview works), logs a
 warning and the login page says the admin is disabled. A malformed hash stops startup.
 
+## Who can reach it
+
+Only this machine. Four layers, each covering a different path:
+
+| Path | Blocked by |
+|---|---|
+| Another device on the LAN / Wi-Fi | the port is published as `127.0.0.1:8080:8080`; without the address Docker would publish it on every interface |
+| `make run` (no Docker) | `blog serve` listens on `127.0.0.1:8080` by default; only the image passes `-addr :8080`, where "all interfaces" means the container's own |
+| Other containers, above all CI builds (pull request code, the repo is public) | the `app` service is only on the `admin` network, shared with Floci (media bucket) alone; Jenkins, `docker:dind` and its build containers are on `default` and can't even resolve `app` |
+| A web page in your own browser (DNS rebinding: its domain made to resolve to 127.0.0.1) | the server only answers for `localhost`, `127.0.0.1`, `[::1]` and the names in `ALLOWED_HOSTS`; any other `Host` gets `421 Misdirected Request` |
+
+`deploy/compose_test.go` (part of `go test ./...`, so of CI) fails if a published port isn't
+bound to `127.0.0.1` or if `app` shares a network with anything but Floci.
+
+**Later, from other devices: Tailscale.** The plan is `tailscale serve` on this machine:
+it accepts connections from your tailnet only, terminates HTTPS with a `*.ts.net`
+certificate and proxies to `127.0.0.1:8080`, so nothing above changes. Two things to do
+then: add the machine's tailnet name to `ALLOWED_HOSTS` in `.env` (e.g.
+`ALLOWED_HOSTS=laptop.tail1234.ts.net`), and make the session cookie `Secure` behind the
+proxy (today it is `Secure` only when Go itself serves TLS).
+
 ## How login is protected
 
 | Concern | Measure |

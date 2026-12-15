@@ -1,0 +1,89 @@
+// Package deploy has no code: its test guards docker-compose.yml, so "go test ./..." (and CI)
+// fails if a change exposes a service to the network or puts the admin next to CI containers.
+package deploy
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+type composeFile struct {
+	Services map[string]struct {
+		Ports    []yaml.Node `yaml:"ports"`
+		Networks yaml.Node   `yaml:"networks"` // a list or a map
+	} `yaml:"services"`
+}
+
+func loadCompose(t *testing.T) composeFile {
+	t.Helper()
+	data, err := os.ReadFile("docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c composeFile
+	if err := yaml.Unmarshal(data, &c); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Services) == 0 {
+		t.Fatal("no services parsed")
+	}
+	return c
+}
+
+// networks returns a service's networks; none listed means compose's "default".
+func networks(n yaml.Node) []string {
+	var out []string
+	switch n.Kind {
+	case yaml.SequenceNode:
+		for _, item := range n.Content {
+			out = append(out, item.Value)
+		}
+	case yaml.MappingNode:
+		for i := 0; i < len(n.Content); i += 2 {
+			out = append(out, n.Content[i].Value)
+		}
+	default:
+		out = []string{"default"}
+	}
+	return out
+}
+
+// TestPortsLoopbackOnly: every published port is bound to 127.0.0.1 on the host. Without the
+// address Docker publishes on every interface, the LAN included.
+func TestPortsLoopbackOnly(t *testing.T) {
+	for name, svc := range loadCompose(t).Services {
+		for _, p := range svc.Ports {
+			switch p.Kind {
+			case yaml.ScalarNode: // "127.0.0.1:8080:8080"
+				if !strings.HasPrefix(p.Value, "127.0.0.1:") {
+					t.Errorf("%s: port %q is not bound to 127.0.0.1", name, p.Value)
+				}
+			case yaml.MappingNode: // long syntax: host_ip must be set
+				var long struct {
+					HostIP string `yaml:"host_ip"`
+				}
+				if err := p.Decode(&long); err != nil || long.HostIP != "127.0.0.1" {
+					t.Errorf("%s: long-syntax port without host_ip: 127.0.0.1", name)
+				}
+			}
+		}
+	}
+}
+
+// TestAdminIsolatedFromCI: the app (preview + admin) shares a network only with Floci, never
+// with Jenkins, docker:dind or anything else, since CI build containers run pull request code.
+func TestAdminIsolatedFromCI(t *testing.T) {
+	c := loadCompose(t)
+	if got := networks(c.Services["app"].Networks); !slices.Equal(got, []string{"admin"}) {
+		t.Errorf("app networks = %v, want [admin]", got)
+	}
+	for name, svc := range c.Services {
+		if name != "app" && name != "floci" && slices.Contains(networks(svc.Networks), "admin") {
+			t.Errorf("%s is on the admin network", name)
+		}
+	}
+}

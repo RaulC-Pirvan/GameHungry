@@ -112,7 +112,7 @@ pipeline {
           steps {
             banner('gofmt', STYLE.go)
             sh '''
-              unformatted=$(gofmt -l cmd internal web)
+              unformatted=$(gofmt -l cmd internal web deploy)
               if [ -n "$unformatted" ]; then
                 printf '\\033[1;31mNot gofmt-ed:\\033[0m\\n%s\\n' "$unformatted"
                 exit 1

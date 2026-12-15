@@ -229,7 +229,9 @@ func contentRepo(ctx context.Context) (*publish.Repo, error) {
 // serve runs the HTTP server until SIGINT/SIGTERM, then shuts down gracefully.
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	addr := fs.String("addr", ":8080", "address to listen on")
+	// Loopback by default: "make run" on the host is never reachable from the network.
+	// The container passes -addr :8080 (see the Dockerfile): only its published port reaches it.
+	addr := fs.String("addr", "127.0.0.1:8080", "address to listen on")
 	contentDir := fs.String("content", "content", "content directory")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -263,10 +265,11 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	hosts := parseAllowedHosts(os.Getenv("ALLOWED_HOSTS"))
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           logRequests(handler),
+		Handler:           logRequests(allowHosts(hosts, handler)),
 		ReadHeaderTimeout: 5 * time.Second, // guards against slow-header (Slowloris) clients
 	}
 

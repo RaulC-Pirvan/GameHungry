@@ -12,7 +12,8 @@
   </header>
 
   {{if .Hero}}
-  <img class="review-hero" src="{{.Hero}}" alt="{{.Game}}">
+  {{/* Uploaded heroes get their WebP variants; other paths keep a plain src. */}}
+  <img class="review-hero" src="{{.Hero}}"{{with srcset .Hero}} srcset="{{.}}" sizes="{{imageSizes}}"{{end}} alt="{{.Game}}">
   {{end}}
 
   {{if .YouTube}}

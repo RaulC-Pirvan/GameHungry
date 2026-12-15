@@ -78,7 +78,7 @@ pipeline {
     GOCACHE             = "${env.WORKSPACE}/.cache/go-build"
     GOMODCACHE          = "${env.WORKSPACE}/.cache/go-mod"
     GOLANGCI_LINT_CACHE = "${env.WORKSPACE}/.cache/golangci-lint"
-    GOFLAGS             = '-modcacherw'            // module cache stays deletable by cleanWs()
+    GOFLAGS             = '-modcacherw -tags=nodynamic' // deletable module cache; static WebP encoder (see Dockerfile)
     GOTOOLCHAIN         = 'local'                  // never download another Go version
     CGO_ENABLED         = '0'                      // pure Go: no C compiler in the images
     CHECKPOINT_DISABLE  = '1'                      // Terraform: no version check calls

@@ -8,6 +8,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.50.0
 	github.com/aws/aws-sdk-go-v2/config v1.34.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.0
+	github.com/gen2brain/webp v0.6.4
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.49.0
@@ -30,4 +31,5 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.0 // indirect
 	github.com/aws/smithy-go v1.30.1 // indirect
+	github.com/ebitengine/purego v0.10.1 // indirect
 )

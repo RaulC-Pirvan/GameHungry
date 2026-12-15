@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
@@ -89,6 +90,7 @@ func TestCheckRefuses(t *testing.T) {
 		"broken png":      {brokenPNG, "not a readable png"},
 		"too large":       {bytes.Repeat([]byte{0}, MaxSize+1), "larger than 10 MiB"},
 		"too wide":        {pngBytes(t, MaxDimension+1, 1), "larger than 8000 px"},
+		"too many pixels": {pngBytes(t, 6000, 5000), "more than 25 megapixels"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -103,39 +105,20 @@ func TestCheckRefuses(t *testing.T) {
 	}
 }
 
-// TestKey: slug prefix, cleaned name, content hash, extension from the real type.
-func TestKey(t *testing.T) {
-	img := Image{Ext: "webp", Data: []byte("same bytes")}
-	cases := map[string]string{
-		"Hero Shot (final).PNG":     "hero-shot-final",
-		`C:\Users\me\Desktop\x.jpg`: "x",
-		"../../etc/passwd":          "passwd",
-		"çàñ.webp":                  "image",
-		strings.Repeat("a", 80):     strings.Repeat("a", 50),
-	}
-	for filename, name := range cases {
-		key := Key("my-game", filename, img)
-		if !strings.HasPrefix(key, "my-game/"+name+"-") || !strings.HasSuffix(key, ".webp") {
-			t.Errorf("Key(%q) = %q, want my-game/%s-<hash>.webp", filename, key, name)
-		}
-		if !keyRe.MatchString(key) {
-			t.Errorf("Key(%q) = %q is not servable by Handler", filename, key)
-		}
-	}
-	other := Image{Ext: "webp", Data: []byte("other bytes")}
-	if Key("g", "a.png", img) == Key("g", "a.png", other) {
-		t.Error("different content got the same key")
-	}
+// stored is one object in fakeStore.
+type stored struct {
+	contentType string
+	data        []byte
 }
 
 // fakeStore keeps objects in memory and counts Get calls.
 type fakeStore struct {
-	objects map[string]Image
+	objects map[string]stored
 	gets    int
 }
 
-func (f *fakeStore) Put(_ context.Context, key string, img Image) error {
-	f.objects[key] = img
+func (f *fakeStore) Put(_ context.Context, key, contentType string, data []byte) error {
+	f.objects[key] = stored{contentType, data}
 	return nil
 }
 
@@ -143,18 +126,19 @@ func (f *fakeStore) List(context.Context, string) ([]Object, error) { return nil
 
 func (f *fakeStore) Get(_ context.Context, key string) (io.ReadCloser, string, error) {
 	f.gets++
-	img, ok := f.objects[key]
+	o, ok := f.objects[key]
 	if !ok {
 		return nil, "", ErrNotFound
 	}
-	return io.NopCloser(bytes.NewReader(img.Data)), img.ContentType, nil
+	return io.NopCloser(bytes.NewReader(o.data)), o.contentType, nil
 }
 
 // TestHandler: stored images are served with their type; bad keys never reach the store.
 func TestHandler(t *testing.T) {
-	store := &fakeStore{objects: map[string]Image{
-		"g/hero-0123456789.png": {ContentType: "image/png", Data: []byte("png bytes")},
-		"g/evil-0123456789.png": {ContentType: "text/html", Data: []byte("<script>")},
+	store := &fakeStore{objects: map[string]stored{
+		"g/hero-0123456789.png":      {"image/png", []byte("png bytes")},
+		"g/hero-0123456789-480.webp": {"image/webp", []byte("webp bytes")},
+		"g/evil-0123456789.png":      {"text/html", []byte("<script>")},
 	}}
 	h := Handler(store)
 	get := func(path string) *httptest.ResponseRecorder {
@@ -169,6 +153,9 @@ func TestHandler(t *testing.T) {
 	}
 	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Error("missing nosniff")
+	}
+	if rec := get("/media/g/hero-0123456789-480.webp"); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/webp" {
+		t.Errorf("variant: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 	if ct := get("/media/g/evil-0123456789.png").Header().Get("Content-Type"); ct != "application/octet-stream" {
 		t.Errorf("object stored as text/html served as %q", ct)
@@ -185,5 +172,51 @@ func TestHandler(t *testing.T) {
 	}
 	if store.gets != before {
 		t.Error("malformed keys reached the store")
+	}
+}
+
+// TestPrepare: the original is kept and WebP variants are made at every width, never wider
+// than the original, with the same aspect ratio. The largest variant comes last.
+func TestPrepare(t *testing.T) {
+	cases := map[string]struct {
+		w, h   int
+		widths []int
+	}{
+		"large":  {2400, 1200, []int{480, 960, 1440, 1920}},
+		"medium": {1000, 500, []int{480, 960, 1000}},
+		"small":  {300, 200, []int{300}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			img, err := Check(bytes.NewReader(pngBytes(t, c.w, c.h)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			files, err := Prepare("my-game", "Shot.png", img)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 1+len(c.widths) {
+				t.Fatalf("got %d files, want the original + %d variants", len(files), len(c.widths))
+			}
+			orig := files[0]
+			if !strings.HasPrefix(orig.Key, "my-game/shot-") || !strings.HasSuffix(orig.Key, ".png") ||
+				!bytes.Equal(orig.Data, img.Data) {
+				t.Errorf("original: key %q, untouched %v", orig.Key, bytes.Equal(orig.Data, img.Data))
+			}
+			for i, w := range c.widths {
+				f := files[1+i]
+				if f.Width != w || f.ContentType != "image/webp" || !strings.HasSuffix(f.Key, fmt.Sprintf("-%d.webp", w)) {
+					t.Errorf("variant %d: %q %s width %d", i, f.Key, f.ContentType, f.Width)
+				}
+				cfg, format, err := image.DecodeConfig(bytes.NewReader(f.Data))
+				if err != nil || format != "webp" {
+					t.Fatalf("variant %d does not decode as webp: %v %s", w, err, format)
+				}
+				if cfg.Width != w || cfg.Height != c.h*w/c.w {
+					t.Errorf("variant %d is %dx%d, want %dx%d", w, cfg.Width, cfg.Height, w, c.h*w/c.w)
+				}
+			}
+		})
 	}
 }

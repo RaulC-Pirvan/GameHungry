@@ -3,6 +3,8 @@
 # --env-file: ${VAR} in the compose file comes from the root .env (when it exists).
 COMPOSE := docker compose $(if $(wildcard .env),--env-file .env) -f deploy/docker-compose.yml
 IMAGE   := gamehungry:dev
+# nodynamic: build the WebP encoder without its optional libwebp loader (keeps the binary static).
+export GOFLAGS := -tags=nodynamic
 TF_LOCAL := terraform -chdir=infra/envs/local
 AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)

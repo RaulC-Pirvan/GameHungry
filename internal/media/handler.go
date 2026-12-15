@@ -5,19 +5,18 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
-)
 
-// keyRe is the only key shape Key produces; anything else is a 404 without asking the store.
-var keyRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{10}\.(jpg|png|webp)$`)
+	"github.com/RaulC-Pirvan/GameHungry/internal/mediapath"
+)
 
 // Handler serves GET /media/<key> from the store, so the preview shows uploaded images.
 // The public site will get them from the CDN instead (later phase).
 func Handler(store Store) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := strings.TrimPrefix(r.URL.Path, PathPrefix)
-		if !keyRe.MatchString(key) {
+		key := strings.TrimPrefix(r.URL.Path, mediapath.Prefix)
+		// Only keys mediapath names (originals and variants); others never reach the store.
+		if !mediapath.ValidKey(key) {
 			http.NotFound(w, r)
 			return
 		}

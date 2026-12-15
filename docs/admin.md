@@ -37,6 +37,7 @@ Failed and successful logins are logged (`admin: failed login`, `admin: login`) 
 | Review list (drafts and published) | `/admin/` |
 | New review | `/admin/reviews/new` |
 | Edit a review | `/admin/reviews/<slug>/edit` |
+| Delete a review (confirmation first) | `/admin/reviews/<slug>/delete` |
 
 The form has every frontmatter field from [content-format.md](content-format.md) and a
 Markdown textarea with a small toolbar (bold, italic, heading, link, list, quote, code;
@@ -56,3 +57,14 @@ The preview response is the only admin page that may be framed, and only by the 
 itself: its CSP has `frame-ancestors 'self'` (instead of `'none'`), allows the
 `youtube-nocookie.com` embed, and allows the public layout's inline theme script by its
 SHA-256 hash (computed from `web/templates/base.html` at startup), never `'unsafe-inline'`.
+
+### Deleting
+
+"Delete" on the list opens a confirmation page (title, file, status, date); only its POST,
+with the CSRF token, deletes. The file is removed from `content/reviews/` right away; the
+next **Publish** (task 11.10) commits the deletion, so committed versions stay recoverable
+from Git. Before that, `git restore content/reviews/<slug>.md` brings the file back. A
+review that was never committed is gone for good.
+
+For this the `app` service mounts `content/` read-write and runs with your UID
+(`user: "${UID:-1000}:${GID:-1000}"`), so files it changes stay yours.

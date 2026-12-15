@@ -22,7 +22,7 @@ import (
 )
 
 // pageNames lists every admin page template; each is parsed together with base.html.
-var pageNames = []string{"index", "login", "edit", "404"}
+var pageNames = []string{"index", "login", "edit", "delete", "404"}
 
 // assetNames are the files under web/admin served at /admin/assets/.
 var assetNames = []string{"admin.css", "editor.js", "preview.js"}
@@ -51,6 +51,7 @@ type Stats struct {
 type Dashboard struct {
 	Stats   Stats
 	Reviews []content.Review // as LoadReviews returns them: newest first
+	Deleted string           // slug just deleted, for the notice; empty otherwise
 }
 
 // Admin serves everything under /admin/.
@@ -123,6 +124,8 @@ func New(cfg Config) (*Admin, error) {
 	mux.HandleFunc("GET /admin/reviews/{slug}/edit", a.requireAuth(a.editReviewForm))
 	mux.HandleFunc("POST /admin/reviews/{slug}/edit", a.requireAuth(a.submitEditReview))
 	mux.HandleFunc("POST /admin/reviews/preview", a.requireAuth(a.previewReview))
+	mux.HandleFunc("GET /admin/reviews/{slug}/delete", a.requireAuth(a.confirmDelete))
+	mux.HandleFunc("POST /admin/reviews/{slug}/delete", a.requireAuth(a.deleteReview))
 	// Anything else under /admin/, any method: the admin's own 404 (only for logged-in users).
 	mux.HandleFunc("/admin/", a.requireAuth(a.notFound))
 
@@ -153,6 +156,10 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := Dashboard{Reviews: reviews}
+	// Set by the redirect after a delete. Only a valid slug is shown, so the URL can't inject text.
+	if s := r.URL.Query().Get("deleted"); content.ValidSlug(s) {
+		d.Deleted = s
+	}
 	for _, rv := range reviews {
 		if rv.Status == "draft" {
 			d.Stats.Drafts++

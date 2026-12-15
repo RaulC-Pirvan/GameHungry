@@ -203,3 +203,23 @@ a.admin-button-primary {
   .admin-editor:has(.admin-preview) { grid-template-columns: 1fr; }
   .admin-preview { position: static; height: 80vh; }
 }
+
+.admin-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; margin: 1rem 0 1.5rem; }
+.admin-facts dt { color: var(--muted); }
+.admin-facts dd { margin: 0; }
+.admin-warning {
+  margin-bottom: 1.5rem;
+  padding: 0.25rem 1.25rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: #fbefea;
+}
+.admin-button-danger-solid {
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}

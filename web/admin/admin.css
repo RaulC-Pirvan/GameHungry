@@ -223,3 +223,27 @@ a.admin-button-primary {
   font: inherit;
   cursor: pointer;
 }
+
+.admin-media { margin-top: 0.5rem; }
+.admin-media-status { min-height: 1.2em; margin: 0.4rem 0; color: var(--muted); font-size: 0.85rem; }
+.admin-media-list { display: grid; gap: 0.5rem; padding: 0; list-style: none; }
+.admin-media-list li {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.admin-media-list img { width: 4rem; height: 3rem; object-fit: cover; border-radius: 3px; background: var(--bg); }
+.admin-media-list code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; }
+.admin-media-list button {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}

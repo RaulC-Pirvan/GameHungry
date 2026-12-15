@@ -18,6 +18,7 @@ import (
 	"github.com/RaulC-Pirvan/GameHungry/internal/admin"
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
 	"github.com/RaulC-Pirvan/GameHungry/internal/generator"
+	"github.com/RaulC-Pirvan/GameHungry/internal/media"
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
 
@@ -144,17 +145,36 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 	return mux
 }
 
-// newHandler puts the two separate parts of "blog serve" behind one router:
-// /admin/... goes to the admin UI, everything else to the preview.
-func newHandler(s *site.Site, contentDir, passwordHash string) (http.Handler, error) {
-	adm, err := admin.New(admin.Config{ContentDir: contentDir, PasswordHash: passwordHash, Site: s})
+// newHandler puts the parts of "blog serve" behind one router: /admin/... goes to the admin
+// UI, /media/... to the media bucket (when there is one), everything else to the preview.
+func newHandler(s *site.Site, contentDir, passwordHash string, store media.Store) (http.Handler, error) {
+	adm, err := admin.New(admin.Config{ContentDir: contentDir, PasswordHash: passwordHash, Site: s, Media: store})
 	if err != nil {
 		return nil, err
 	}
 	root := http.NewServeMux()
 	root.Handle("/admin/", adm) // also redirects /admin to /admin/
+	if store != nil {
+		root.Handle("GET /media/", media.Handler(store)) // uploaded images, for the previews
+	}
 	root.Handle("/", newMux(s, contentDir))
 	return root, nil
+}
+
+// mediaStore connects to the media bucket named by MEDIA_BUCKET, or returns nil (uploads off).
+// MEDIA_S3_ENDPOINT points it at Floci; credentials and region are the standard AWS_* variables.
+func mediaStore(ctx context.Context) (media.Store, error) {
+	bucket := os.Getenv("MEDIA_BUCKET")
+	if bucket == "" {
+		slog.Warn("image uploads disabled: MEDIA_BUCKET is not set")
+		return nil, nil // an untyped nil interface (not a nil *media.S3), so store != nil is false
+	}
+	store, err := media.NewS3(ctx, bucket, os.Getenv("MEDIA_S3_ENDPOINT"))
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("media bucket", "bucket", bucket, "endpoint", os.Getenv("MEDIA_S3_ENDPOINT"))
+	return store, nil
 }
 
 // serve runs the HTTP server until SIGINT/SIGTERM, then shuts down gracefully.
@@ -177,7 +197,11 @@ func serve(args []string) error {
 	if hash == "" {
 		slog.Warn("admin login disabled: ADMIN_PASSWORD_HASH is not set (make admin-password)")
 	}
-	handler, err := newHandler(s, *contentDir, hash)
+	store, err := mediaStore(context.Background())
+	if err != nil {
+		return err
+	}
+	handler, err := newHandler(s, *contentDir, hash, store)
 	if err != nil {
 		return err
 	}

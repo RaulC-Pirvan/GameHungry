@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -162,8 +163,15 @@ func (a *Admin) sessionFromCookie(r *http.Request) (session, bool) {
 }
 
 // requireAuth lets only logged-in requests through; unsafe methods must also carry the
-// session's CSRF token in the "csrf" form field.
+// session's CSRF token in the "csrf" form field. Form bodies are capped at maxFormBody.
 func (a *Admin) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return a.requireAuthLimit(maxFormBody, next)
+}
+
+// requireAuthLimit is requireAuth with its own body limit (uploads need more). Multipart forms
+// are kept in memory up to that limit: the container's root filesystem is read-only, so
+// there is nowhere to spill temporary files.
+func (a *Admin) requireAuthLimit(limit int64, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ss, ok := a.sessionFromCookie(r)
 		if !ok {
@@ -175,8 +183,14 @@ func (a *Admin) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			r.Body = http.MaxBytesReader(w, r.Body, maxFormBody) // before anything parses the form
-			if err := r.ParseForm(); err != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, limit) // before anything parses the form
+			var err error
+			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+				err = r.ParseMultipartForm(limit)
+			} else {
+				err = r.ParseForm()
+			}
+			if err != nil {
 				var tooBig *http.MaxBytesError
 				if errors.As(err, &tooBig) {
 					http.Error(w, "form too large", http.StatusRequestEntityTooLarge)

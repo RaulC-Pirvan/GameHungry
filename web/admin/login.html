@@ -1,0 +1,14 @@
+{{define "content"}}
+<h1>Log in</h1>
+{{if .Data.Disabled}}
+<p class="admin-error">The admin is disabled: no password is configured.
+Run <code>make admin-password</code>, then <code>make up</code>.</p>
+{{else}}
+{{with .Data.Error}}<p class="admin-error" role="alert">{{.}}</p>{{end}}
+<form class="admin-login" method="post" action="/admin/login">
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  <button type="submit">Log in</button>
+</form>
+{{end}}
+{{end}}

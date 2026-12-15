@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/RaulC-Pirvan/GameHungry/internal/generator"
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
@@ -198,7 +200,7 @@ func TestRootRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := newHandler(s, "../../content")
+	h, err := newHandler(s, "../../content", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,8 +211,8 @@ func TestRootRouting(t *testing.T) {
 		admin    bool   // response must carry the admin headers
 		location string // expected redirect target, if any
 	}{
-		{"/admin/", http.StatusOK, true, ""},
-		{"/admin/nope", http.StatusNotFound, true, ""},
+		{"/admin/", http.StatusSeeOther, true, "/admin/login"}, // admin, but not logged in
+		{"/admin/login", http.StatusOK, true, ""},
 		{"/admin", http.StatusTemporaryRedirect, false, "/admin/"},
 		{"/", http.StatusOK, false, ""},
 		{"/healthz", http.StatusOK, false, ""},
@@ -256,5 +258,20 @@ func TestGeneratedSiteHasNoAdmin(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestHashPasswordCommand: the subcommand prints a bcrypt hash of stdin, without the newline.
+func TestHashPasswordCommand(t *testing.T) {
+	var out strings.Builder
+	if err := hashPassword(strings.NewReader("correct horse battery\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.TrimSpace(out.String())
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte("correct horse battery")) != nil {
+		t.Errorf("hash %q does not match the password without its newline", hash)
+	}
+	if err := hashPassword(strings.NewReader("short\n"), &out); err == nil {
+		t.Error("short password accepted")
 	}
 }

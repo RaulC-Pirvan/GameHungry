@@ -5,11 +5,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -41,6 +43,8 @@ func main() {
 		err = generate(os.Args[2:])
 	case "healthcheck":
 		err = healthcheck(os.Args[2:])
+	case "hash-password":
+		err = hashPassword(os.Stdin, os.Stdout)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -62,9 +66,10 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `Usage: blog <command> [flags]
 
 Commands:
-  serve        run the local preview server, with the admin UI under /admin/
-  generate     build the static site
-  healthcheck  exit 0 if the server answers /healthz (for Docker)
+  serve          run the local preview server, with the admin UI under /admin/
+  generate       build the static site
+  healthcheck    exit 0 if the server answers /healthz (for Docker)
+  hash-password  read a password on stdin, print its bcrypt hash (for ADMIN_PASSWORD_HASH)
 
 Run "blog <command> -h" for command flags.`)
 }
@@ -141,8 +146,8 @@ func newMux(s *site.Site, contentDir string) *http.ServeMux {
 
 // newHandler puts the two separate parts of "blog serve" behind one router:
 // /admin/... goes to the admin UI, everything else to the preview.
-func newHandler(s *site.Site, contentDir string) (http.Handler, error) {
-	adm, err := admin.New(contentDir)
+func newHandler(s *site.Site, contentDir, passwordHash string) (http.Handler, error) {
+	adm, err := admin.New(admin.Config{ContentDir: contentDir, PasswordHash: passwordHash})
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +171,13 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	handler, err := newHandler(s, *contentDir)
+	// The admin password hash comes from the environment (.env via compose), never a flag:
+	// flags show up in "ps" and in docker inspect's command line.
+	hash := os.Getenv("ADMIN_PASSWORD_HASH")
+	if hash == "" {
+		slog.Warn("admin login disabled: ADMIN_PASSWORD_HASH is not set (make admin-password)")
+	}
+	handler, err := newHandler(s, *contentDir, hash)
 	if err != nil {
 		return err
 	}
@@ -298,4 +309,20 @@ func logRequests(next http.Handler) http.Handler {
 			"duration_ms", time.Since(start).Milliseconds(),
 		)
 	})
+}
+
+// hashPassword reads one password from in (a pipe, so it never appears in the shell history
+// or in ps) and writes its bcrypt hash to out.
+func hashPassword(in io.Reader, out io.Writer) error {
+	b, err := io.ReadAll(io.LimitReader(in, 1024))
+	if err != nil {
+		return err
+	}
+	password := strings.TrimRight(string(b), "\r\n") // "echo" and "read" add a newline
+	hash, err := admin.HashPassword([]byte(password))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, hash)
+	return err
 }

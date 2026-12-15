@@ -1,0 +1,31 @@
+# Admin UI
+
+`blog serve` (the `app` service, http://localhost:8080) serves the preview on `/` and the
+admin on `/admin/`. The admin is never part of the generated site.
+
+## Setting the password
+
+```
+make admin-password   # hidden prompt, twice; writes ADMIN_PASSWORD_HASH='<bcrypt hash>' to .env
+make up               # recreates the app with the new hash
+```
+
+The script pipes the password into `blog hash-password` inside the app image, so the
+password never appears in a command line, the shell history or a file. Only the bcrypt
+hash (cost 12) is stored. Keep the single quotes in `.env`: the hash contains `$`.
+
+Without `ADMIN_PASSWORD_HASH` the server still starts (the preview works), logs a
+warning and the login page says the admin is disabled. A malformed hash stops startup.
+
+## How login is protected
+
+| Concern | Measure |
+|---|---|
+| Password storage | bcrypt hash only, cost 12; passwords of 12 to 72 bytes |
+| Brute force | 5 failed logins per IP, then `429` with `Retry-After` until the 15-minute window ends; blocked attempts never reach bcrypt |
+| Session | random 128-bit token in memory, 8 hours from login, new token on every login; a restart logs you out |
+| Cookie | `gamehungry_admin`, `HttpOnly`, `SameSite=Strict`, `Path=/admin/`, `Secure` when served over HTTPS |
+| CSRF | Go's `http.CrossOriginProtection` rejects cross-origin POSTs (`Sec-Fetch-Site` / `Origin`), and every logged-in form carries a per-session token checked in constant time |
+| Other headers | `Cache-Control: no-store`, `X-Robots-Tag: noindex`, `nosniff`, `Referrer-Policy: same-origin`, CSP with `frame-ancestors 'none'` |
+
+Failed and successful logins are logged (`admin: failed login`, `admin: login`) with the client IP.

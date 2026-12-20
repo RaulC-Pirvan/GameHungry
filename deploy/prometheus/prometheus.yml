@@ -1,0 +1,45 @@
+# Prometheus configuration (task 12.2). Mounted read-only into the prometheus service;
+# checked by "make prom-check" and in CI (promtool). Reload after a change: make prom-reload.
+
+global:
+  scrape_interval: 15s     # how often every target is read
+  scrape_timeout: 10s
+  evaluation_interval: 15s # how often rules are evaluated (alerts come in 12.7)
+
+scrape_configs:
+  # Prometheus itself: TSDB size, scrape durations, rule evaluation.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # The Go app (12.1): requests, latency, errors per route, logged warnings/errors, Go runtime.
+  # Its own port, on the "admin" network: Prometheus is the only other member besides Floci.
+  - job_name: app
+    static_configs:
+      - targets: ["app:2112"]
+
+  # Results of "blog generate" runs, pushed by Jenkins (12.1). honor_labels keeps the job
+  # label of each push (gamehungry_generate) instead of replacing it with "pushgateway".
+  - job_name: pushgateway
+    honor_labels: true
+    static_configs:
+      - targets: ["pushgateway:9091"]
+
+  # Jenkins, through its Prometheus plugin: builds, durations, queue, executors, JVM.
+  # Down while the ci profile is not started (make jenkins).
+  - job_name: jenkins
+    metrics_path: /prometheus/
+    static_configs:
+      - targets: ["jenkins:8080"]
+
+  # OpenBao: requests, token and lease counts, seal state, audit log health.
+  # The listener allows reading metrics without a token (deploy/openbao/config.hcl).
+  # Sealed, it still answers, with vault_core_unsealed 0: the signal for "make unseal" (12.7).
+  - job_name: openbao
+    metrics_path: /v1/sys/metrics
+    params:
+      format: [prometheus]
+    static_configs:
+      - targets: ["openbao:8200"]
+
+  # cAdvisor (container CPU, memory, network) is added with its service in 12.3.

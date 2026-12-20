@@ -12,6 +12,18 @@ storage "raft" {
 listener "tcp" {
   address     = "0.0.0.0:8200"
   tls_disable = true
+
+  # Prometheus reads /v1/sys/metrics without a token (12.2). Metrics hold counts and timings,
+  # no secrets; the listener is only reachable from this machine and the compose network.
+  telemetry {
+    unauthenticated_metrics_access = true
+  }
+}
+
+# Metrics in the Prometheus format, kept 24h for scrapes; no hostname prefix in metric names.
+telemetry {
+  prometheus_retention_time = "24h"
+  disable_hostname          = true
 }
 
 # Addresses other nodes and clients use to reach this one (required by Raft).

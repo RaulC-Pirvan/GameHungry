@@ -3,6 +3,7 @@
 # --env-file: ${VAR} in the compose file comes from the root .env (when it exists).
 COMPOSE := docker compose $(if $(wildcard .env),--env-file .env) -f deploy/docker-compose.yml
 IMAGE   := gamehungry:dev
+PROM_IMAGE := prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
 # The app's GitHub token file (11.10): must exist for compose; empty means Publish is off.
 PUBLISH_TOKEN_FILE := deploy/secrets/github-publish-token
 # nodynamic: build the WebP encoder without its optional libwebp loader (keeps the binary static).
@@ -12,7 +13,7 @@ AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token metrics discord-test deploy-local smoke-local deploys-local rollback-local bao
+.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token metrics monitoring prom-check prom-reload discord-test deploy-local smoke-local deploys-local rollback-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -50,8 +51,8 @@ up: ## Start the local stack in the background (rebuilds the image)
 	@mkdir -p $(dir $(PUBLISH_TOKEN_FILE)) && touch $(PUBLISH_TOKEN_FILE) && chmod 640 $(PUBLISH_TOKEN_FILE)
 	$(COMPOSE) up -d --build
 	
-down: ## Stop and remove the local stack (including the :8081 site, Jenkins and OpenBao)
-	$(COMPOSE) --profile site --profile ci --profile secrets down
+down: ## Stop and remove the local stack (including the :8081 site, Jenkins, OpenBao, monitoring)
+	$(COMPOSE) --profile site --profile ci --profile secrets --profile monitoring down
 
 logs: ## Follow logs (default: app). Other service: make logs s=floci
 	$(COMPOSE) logs -f $(or $(s),app)
@@ -112,6 +113,16 @@ secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/gith
 
 admin-password: image ## Set the /admin password (hidden prompt): writes its bcrypt hash to .env
 	@./scripts/admin-password.sh $(IMAGE)
+
+monitoring: ## Start Prometheus (http://localhost:9090) and the Pushgateway (http://localhost:9091)
+	$(COMPOSE) --profile monitoring up -d prometheus pushgateway
+	@echo "Prometheus: http://localhost:9090/targets"
+
+prom-check: ## Validate deploy/prometheus/prometheus.yml with promtool (same image as the service)
+	docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/cfg:ro" $(PROM_IMAGE) check config /cfg/prometheus.yml
+
+prom-reload: prom-check ## Make Prometheus re-read its config without a restart (SIGHUP)
+	$(COMPOSE) --profile monitoring kill -s HUP prometheus
 
 metrics: ## Show the app's own Prometheus metrics (gamehungry_*) from :2112
 	@curl -fsS http://127.0.0.1:2112/metrics | grep '^gamehungry_'

@@ -249,6 +249,60 @@ services:
 
 # File-based secrets: bind-mounted read-only into /run/secrets/ of the services that list them;
 # unlike environment variables they do not show in "docker inspect".
+  # Metrics database (task 12.2): scrapes the targets in prometheus/prometheus.yml every 15s
+  # and keeps 15 days. Start with: make monitoring. UI: http://localhost:9090
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d   # whichever limit comes first
+      - --storage.tsdb.retention.size=2GB
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus   # the image's data dir, owned by nobody: the volume inherits it
+    # default: Jenkins, OpenBao, the Pushgateway. admin: the app's /metrics (11.11 keeps the
+    # app off default; Prometheus is trusted infrastructure, not pull request code).
+    networks:
+      - default
+      - admin
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Keeps the last metrics pushed by short jobs ("blog generate" in Jenkins, 12.1) for
+  # Prometheus to scrape. Persisted, so a restart doesn't forget the last successful run.
+  pushgateway:
+    image: prom/pushgateway:v1.11.5@sha256:bf6442633f6129d3e3f9861fa14c77bc012d74b33a1dd213d7b458b89ce3cc5d
+    profiles: [monitoring]
+    command:
+      - --persistence.file=/pushgateway/metrics.db
+      - --persistence.interval=1m
+    ports:
+      - "127.0.0.1:9091:9091"   # http://localhost:9091 lists what was pushed
+    volumes:
+      - pushgateway-data:/pushgateway # owned by nobody in the image
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9091/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
 secrets:
   # Fine-grained GitHub token for Publish (contents + pull requests: write, this repo only).
   # Written by "make publish-token", git-ignored; empty means Publish is off. A mounted file,
@@ -263,12 +317,14 @@ secrets:
   openbao_secret_id:
     file: ./jenkins/secrets/openbao-secret-id
 
-# "default" is created by compose anyway; "admin" holds only the app and Floci.
+# "default" is created by compose anyway; "admin" holds only the app, Floci and Prometheus.
 networks:
   admin:
 
 # Named volumes: created and owned by Docker, survive "down" (but not "down -v").
 volumes:
+  prometheus-data:
+  pushgateway-data:
   content-repo:   # the admin's Git clone (11.10)
   floci-data:
   jenkins-home:

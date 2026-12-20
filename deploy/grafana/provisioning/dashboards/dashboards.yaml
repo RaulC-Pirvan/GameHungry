@@ -1,0 +1,13 @@
+# Where Grafana loads dashboards from (12.5): JSON files in deploy/grafana/dashboards,
+# mounted at /etc/grafana/dashboards. Each subdirectory becomes a Grafana folder.
+apiVersion: 1
+
+providers:
+  - name: gamehungry
+    type: file
+    allowUiUpdates: false    # the file is the truth: the UI can't save over it (Save as / export instead)
+    disableDeletion: true    # nor delete it
+    updateIntervalSeconds: 30  # a changed file shows up within 30s, no restart
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: true

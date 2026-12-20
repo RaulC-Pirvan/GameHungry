@@ -1,0 +1,27 @@
+# Grafana's datasources (12.4, 12.5), loaded at every start; read-only in the UI.
+# Dashboards refer to them by uid, so a uid never changes once dashboards use it.
+apiVersion: 1
+
+# A datasource removed from this file is deleted from Grafana too: the file is the whole truth.
+prune: true
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy          # Grafana's server queries it; the browser never talks to Prometheus
+    url: http://prometheus:9090
+    isDefault: true        # metrics are what most panels and Explore start from
+    editable: false
+    jsonData:
+      timeInterval: 15s    # the scrape interval: the smallest step worth asking for
+      httpMethod: POST     # long PromQL doesn't hit URL length limits
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000       # most lines one logs query returns

@@ -1,5 +1,6 @@
-// Package deploy has no code: its test guards docker-compose.yml, so "go test ./..." (and CI)
-// fails if a change exposes a service to the network or puts the admin next to CI containers.
+// Package deploy has no code: its tests guard docker-compose.yml, so "go test ./..." (and CI)
+// fails if a change exposes a service to the network or puts the admin next to CI containers,
+// and Grafana's provisioning (grafana_test.go), so a dashboard never points at a missing datasource.
 package deploy
 
 import (

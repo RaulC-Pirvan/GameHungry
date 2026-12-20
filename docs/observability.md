@@ -8,6 +8,7 @@ make grafana-password  # once: Grafana's admin password (hidden prompt)
 make monitoring    # Prometheus :9090, Pushgateway :9091, cAdvisor :8089, Loki :3100, Alloy :12345, Grafana :3000
 make prom-check    # validate deploy/prometheus/prometheus.yml (also a CI stage)
 make log-check     # validate the Loki and Alloy configs (also a CI stage)
+make grafana-export uid=<uid> out=deploy/grafana/dashboards/<Folder>/<name>.json  # UI -> repo
 make prom-reload   # re-read the config without a restart
 ```
 
@@ -206,9 +207,8 @@ container stdout/stderr ── Docker API ──> docker-proxy ──> Alloy ─
   everything on the `loki-data` volume (TSDB index, filesystem chunks); the compactor deletes
   chunks older than `retention_period`. No auth: single tenant, only on the compose network
   and `127.0.0.1:3100`.
-- **Grafana** gets the Loki datasource from
-  [deploy/grafana/provisioning/datasources/loki.yaml](../deploy/grafana/provisioning/datasources/loki.yaml),
-  read-only in the UI. 12.5 provisions the rest the same way.
+- **Grafana** gets the Loki datasource from its provisioning files, read-only in the UI
+  (see "Grafana as code" below).
 
 **Labels.** Loki indexes labels, not text, so they stay few and low-cardinality:
 
@@ -255,3 +255,45 @@ the Loki datasource is built in. Usage reporting and update checks are off in al
 Loki's image is distroless (no shell, no `wget`), so it has no compose healthcheck:
 Prometheus' `up{job="loki"}` covers it. Alloy's image has no HTTP client either; its
 healthcheck sends `GET /-/ready` with bash's `/dev/tcp`.
+
+## Grafana as code (12.5)
+
+Nothing in Grafana is configured by hand: datasources and dashboards are files in the repo,
+loaded at start and kept in step while it runs. A fresh `grafana-data` volume gives the same
+Grafana; the volume only holds users, preferences and what the UI saves on its own.
+
+```
+deploy/grafana/
+  provisioning/                     -> /etc/grafana/provisioning (read-only)
+    datasources/datasources.yaml    Prometheus (uid prometheus, default) and Loki (uid loki)
+    dashboards/dashboards.yaml      the provider: where dashboard files are, and the rules
+  dashboards/                       -> /etc/grafana/dashboards (read-only)
+    GameHungry/logs.json            one Grafana folder per directory
+```
+
+**Datasources.** Each has a fixed `uid`, which is what dashboards refer to, so a uid never
+changes once used. `editable: false` makes them read-only in the UI (deleting one through
+the API gives `403`). `prune: true` makes the file the whole truth: a datasource removed
+from it is deleted from Grafana at the next start.
+
+**Dashboards.** The provider rescans the directory every 30 s, so editing a JSON file shows
+up without a restart. `allowUiUpdates: false`: the UI can't save over a provisioned
+dashboard (`400 Cannot save provisioned dashboard`), nor delete it (`disableDeletion`), so
+the file and what Grafana shows can't drift apart. Changing a dashboard therefore goes:
+
+1. edit the JSON in the repo, or in the UI: change it, then *Save as* a copy;
+2. for a UI copy, `make grafana-export uid=<copy's uid> out=deploy/grafana/dashboards/GameHungry/<name>.json`
+   (drops `id` and `version`, which belong to that Grafana's database), then set the uid
+   and title back to the original's and delete the copy in the UI;
+3. `go test ./deploy/`, commit, PR. The file is loaded within 30 s.
+
+**Checked in CI.** `deploy/grafana_test.go` (part of `go test ./...`) fails if a datasource
+has no uid, a duplicate uid or is editable, or if a dashboard isn't valid JSON, has no uid
+(Grafana would generate a new one each start, breaking links) or a uid over 40 characters,
+reuses a uid or a title in its folder, keeps an exported `id`, or refers to a datasource uid
+that isn't provisioned.
+
+**The Logs dashboard** (folder GameHungry, uid `gamehungry-logs`): pick services and an
+optional case-insensitive regex; it shows log lines per service, lines that mention
+warn/error/fatal/panic per service, and the lines themselves. 12.6 adds the app, container
+and Jenkins dashboards next to it.

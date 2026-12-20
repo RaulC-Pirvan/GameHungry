@@ -42,4 +42,8 @@ scrape_configs:
     static_configs:
       - targets: ["openbao:8200"]
 
-  # cAdvisor (container CPU, memory, network) is added with its service in 12.3.
+  # cAdvisor (12.3): CPU, memory and network of every container, labelled with its name
+  # (name="gamehungry-app-1") and compose service (container_label_com_docker_compose_service).
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]

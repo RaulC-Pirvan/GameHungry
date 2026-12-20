@@ -303,6 +303,69 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Read-only gateway to the Docker API for cAdvisor (12.3). The socket itself is root on the
+  # Docker host, even mounted :ro (that only stops writes to the file, not API calls). This
+  # HAProxy lets through GET on containers, info and version only; anything else (create,
+  # exec, images, every POST) gets 403. Reachable only on the internal docker-api network.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    profiles: [monitoring]
+    environment:
+      CONTAINERS: 1  # GET /containers/... (names, labels, image of each container)
+      INFO: 1        # GET /info (storage driver, Docker root dir)
+      VERSION: 1     # GET /version
+      POST: 0        # no write method at all
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-api
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/run, /tmp]   # HAProxy writes its generated config and pid file here
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Per-container CPU, memory and network (12.3), scraped by Prometheus. Reads the engine's
+  # cgroups and asks the proxy which container is which. UI: http://localhost:8089
+  # No host bind mounts: on Docker Desktop they resolve in the WSL distro, not the engine VM.
+  # Needs Docker's classic image store (overlay2): with the containerd store (Docker 29's
+  # default) cAdvisor also wants containerd's socket, which Docker Desktop doesn't expose.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
+    profiles: [monitoring]
+    command:
+      - --docker=tcp://docker-proxy:2375
+      - --docker_only=true             # containers only, not every system cgroup
+      - --housekeeping_interval=15s    # read stats as often as Prometheus scrapes
+      - --enable_metrics=cpu,memory,network # what the task needs, ~10x fewer series (OOM needs /dev/kmsg)
+      - --store_container_labels=false # not every Docker label as a Prometheus label...
+      - --whitelisted_container_labels=com.docker.compose.service # ...only the compose service
+    # Host cgroup namespace: in its own one cAdvisor sees only itself ("0::/"). Not privileged.
+    cgroup: host
+    # Host PID namespace: network counters come from /proc/<pid>/net/dev of each container.
+    pid: host
+    ports:
+      - "127.0.0.1:8089:8080"
+    volumes:
+      # Maps container id -> overlay2 layer id; cAdvisor drops containers it can't map.
+      - docker-layerdb:/var/lib/docker/image/overlay2/layerdb/mounts:ro
+    networks:
+      - default      # Prometheus scrapes it here
+      - docker-api   # the proxy
+    depends_on:
+      - docker-proxy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
 secrets:
   # Fine-grained GitHub token for Publish (contents + pull requests: write, this repo only).
   # Written by "make publish-token", git-ignored; empty means Publish is off. A mounted file,
@@ -320,6 +383,8 @@ secrets:
 # "default" is created by compose anyway; "admin" holds only the app, Floci and Prometheus.
 networks:
   admin:
+  docker-api:
+    internal: true   # no way out: only cAdvisor talks to the Docker API proxy
 
 # Named volumes: created and owned by Docker, survive "down" (but not "down -v").
 volumes:
@@ -332,3 +397,11 @@ volumes:
   docker-data:
   registry-data:
   openbao-data:
+  # Not a data volume: a read-only bind of the engine's layer map for cAdvisor. The engine
+  # mounts it, so the path is the engine's own (on Docker Desktop: the VM, not the distro).
+  docker-layerdb:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind,ro
+      device: /var/lib/docker/image/overlay2/layerdb/mounts

@@ -16,19 +16,24 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/RaulC-Pirvan/GameHungry/internal/admin"
 	"github.com/RaulC-Pirvan/GameHungry/internal/content"
 	"github.com/RaulC-Pirvan/GameHungry/internal/generator"
 	"github.com/RaulC-Pirvan/GameHungry/internal/media"
+	"github.com/RaulC-Pirvan/GameHungry/internal/metrics"
 	"github.com/RaulC-Pirvan/GameHungry/internal/publish"
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
 
 func main() {
-	// JSON logs to stdout, so Docker/Loki can collect them.
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+	// Prometheus metrics of this process; "serve" exposes them on -metrics-addr.
+	reg := metrics.NewRegistry()
+	// JSON logs to stdout, so Docker/Loki can collect them; warnings and errors are also counted.
+	logger := slog.New(metrics.NewLogCounter(reg, slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
-	}))
+	})))
 	slog.SetDefault(logger)
 
 	// No subcommand given: show usage, exit 2 (usage error).
@@ -41,7 +46,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "serve":
-		err = serve(os.Args[2:])
+		err = serve(os.Args[2:], reg)
 	case "generate":
 		err = generate(os.Args[2:])
 	case "healthcheck":
@@ -226,13 +231,17 @@ func contentRepo(ctx context.Context) (*publish.Repo, error) {
 	return repo, nil
 }
 
-// serve runs the HTTP server until SIGINT/SIGTERM, then shuts down gracefully.
-func serve(args []string) error {
+// serve runs the HTTP server (and the metrics server) until SIGINT/SIGTERM, then shuts
+// both down gracefully.
+func serve(args []string, reg *prometheus.Registry) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	// Loopback by default: "make run" on the host is never reachable from the network.
 	// The container passes -addr :8080 (see the Dockerfile): only its published port reaches it.
 	addr := fs.String("addr", "127.0.0.1:8080", "address to listen on")
 	contentDir := fs.String("content", "content", "content directory")
+	// Its own listener: Prometheus reaches /metrics without passing the host check, and the
+	// metrics never share a port with the admin. Empty disables it.
+	metricsAddr := fs.String("metrics-addr", "127.0.0.1:2112", "address for /metrics (empty: off)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -268,25 +277,33 @@ func serve(args []string) error {
 	hosts := parseAllowedHosts(os.Getenv("ALLOWED_HOSTS"))
 
 	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           logRequests(allowHosts(hosts, handler)),
+		Addr: *addr,
+		// Metrics outside the host check: rejected requests are counted too (route "unmatched").
+		Handler:           logRequests(metrics.NewHTTP(reg).Middleware(allowHosts(hosts, handler))),
 		ReadHeaderTimeout: 5 * time.Second, // guards against slow-header (Slowloris) clients
+	}
+	servers := []*http.Server{srv}
+	if *metricsAddr != "" {
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", metrics.Handler(reg))
+		servers = append(servers, &http.Server{Addr: *metricsAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second})
 	}
 
 	// Cancelled on Ctrl+C (SIGINT) or docker stop (SIGTERM).
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Run the server in the background; errCh reports if it dies on its own.
-	errCh := make(chan error, 1)
-	go func() {
-		slog.Info("listening", "addr", *addr, "content", *contentDir)
-		// ErrServerClosed is the normal result of Shutdown, not a failure.
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-		close(errCh)
-	}()
+	// Run the servers in the background; errCh reports if one dies on its own.
+	errCh := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() {
+			slog.Info("listening", "addr", s.Addr, "content", *contentDir)
+			// ErrServerClosed is the normal result of Shutdown, not a failure.
+			if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- fmt.Errorf("%s: %w", s.Addr, err)
+			}
+		}()
+	}
 
 	// Wait for either a server error or a shutdown signal.
 	select {
@@ -300,8 +317,10 @@ func serve(args []string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("graceful shutdown failed: %w", err)
+	for _, s := range servers {
+		if err := s.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("graceful shutdown of %s failed: %w", s.Addr, err)
+		}
 	}
 	slog.Info("server stopped cleanly")
 	return nil
@@ -313,6 +332,7 @@ func generate(args []string) error {
 	out := fs.String("out", "dist", "output directory (emptied first)")
 	contentDir := fs.String("content", "content", "content directory")
 	baseURL := fs.String("base-url", "http://localhost:8081", "public site URL, used in sitemap, RSS and link previews")
+	pushgateway := fs.String("pushgateway", os.Getenv("PUSHGATEWAY_URL"), "Pushgateway URL for the run's metrics (empty: don't push)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -326,11 +346,20 @@ func generate(args []string) error {
 	start := time.Now()
 	res, err := generator.Generate(s, *contentDir, *out)
 	if err != nil {
-		return fmt.Errorf("generate failed:\n%w", err)
+		err = fmt.Errorf("generate failed:\n%w", err)
+	} else if feedErr := generator.WriteFeeds(*contentDir, *out, *baseURL); feedErr != nil {
+		// sitemap.xml, robots.txt, feed.xml need absolute URLs, hence --base-url.
+		err = fmt.Errorf("feeds failed: %w", feedErr)
 	}
-	// sitemap.xml, robots.txt, feed.xml need absolute URLs, hence --base-url.
-	if err := generator.WriteFeeds(*contentDir, *out, *baseURL); err != nil {
-		return fmt.Errorf("feeds failed: %w", err)
+	// Failed runs are pushed too: "success 0" is what an alert looks for.
+	if *pushgateway != "" {
+		pushGeneration(*pushgateway, metrics.Generation{
+			Duration: time.Since(start), Pages: res.Pages, Reviews: res.Reviews, Drafts: res.Drafts,
+			Err: err, At: time.Now(),
+		})
+	}
+	if err != nil {
+		return err
 	}
 
 	slog.Info("site generated",
@@ -342,6 +371,18 @@ func generate(args []string) error {
 		"took_ms", time.Since(start).Milliseconds(),
 	)
 	return nil
+}
+
+// pushGeneration sends a run's metrics to the Pushgateway. Monitoring must never break a
+// deploy, so a failed push is only a warning.
+func pushGeneration(url string, g metrics.Generation) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := metrics.PushGeneration(ctx, url, g, nil); err != nil {
+		slog.Warn("pushing generate metrics failed", "pushgateway", url, "err", err)
+		return
+	}
+	slog.Info("generate metrics pushed", "pushgateway", url)
 }
 
 // healthcheck calls /healthz and returns an error unless it answers 200.

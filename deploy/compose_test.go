@@ -15,6 +15,7 @@ type composeFile struct {
 	Services map[string]struct {
 		Ports    []yaml.Node `yaml:"ports"`
 		Networks yaml.Node   `yaml:"networks"` // a list or a map
+		Volumes  []yaml.Node `yaml:"volumes"`  // "src:dst[:mode]" or long syntax
 	} `yaml:"services"`
 }
 
@@ -86,6 +87,31 @@ func TestAdminIsolatedFromCI(t *testing.T) {
 		allowed := name == "app" || name == "floci" || name == "prometheus"
 		if !allowed && slices.Contains(networks(svc.Networks), "admin") {
 			t.Errorf("%s is on the admin network", name)
+		}
+	}
+}
+
+// TestDockerSocketOnlyBehindProxy: the Docker socket is root on the Docker host, even mounted
+// read-only, so only docker-proxy (which allows GET on containers, info and version) mounts
+// it, and only cAdvisor shares its network.
+func TestDockerSocketOnlyBehindProxy(t *testing.T) {
+	c := loadCompose(t)
+	for name, svc := range c.Services {
+		for _, v := range svc.Volumes {
+			src := v.Value
+			if v.Kind == yaml.MappingNode {
+				var long struct {
+					Source string `yaml:"source"`
+				}
+				_ = v.Decode(&long)
+				src = long.Source
+			}
+			if strings.Contains(src, "docker.sock") && name != "docker-proxy" {
+				t.Errorf("%s mounts the Docker socket (%s): go through docker-proxy", name, src)
+			}
+		}
+		if name != "docker-proxy" && name != "cadvisor" && slices.Contains(networks(svc.Networks), "docker-api") {
+			t.Errorf("%s is on the docker-api network", name)
 		}
 	}
 }

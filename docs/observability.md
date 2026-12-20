@@ -94,7 +94,7 @@ limit comes first. Targets: http://localhost:9090/targets.
 | `pushgateway` | `pushgateway:9091` | `gamehungry_generate_*` from Jenkins builds; `honor_labels` keeps their `job` label |
 | `jenkins` | `jenkins:8080/prometheus/` | builds (result, duration per job), queue, executors, JVM; from the `prometheus` plugin |
 | `openbao` | `openbao:8200/v1/sys/metrics?format=prometheus` | requests, tokens, leases, audit health, and `vault_core_unsealed` |
-| cAdvisor | | container CPU, memory, network: added with its service in 12.3 |
+| `cadvisor` | `cadvisor:8080` | CPU, memory and network of every container (12.3) |
 
 **Networks.** Prometheus is on `default` (Jenkins, OpenBao, Pushgateway) and on `admin`,
 the only way to the app since 11.11. `deploy/compose_test.go` allows exactly Floci and
@@ -123,3 +123,58 @@ last generated successfully.
 with a read-only root filesystem, all capabilities dropped and `no-new-privileges`. Their
 UIs are only on `127.0.0.1`. The Prometheus UI and API have no login: anyone on this machine
 can query them, which is fine for a local stack.
+
+## Container metrics: cAdvisor (12.3)
+
+`cadvisor` (profile `monitoring`, UI on http://localhost:8089) reads every container's
+cgroup counters and exports them per container, labelled with the container
+name (`name="gamehungry-app-1"`) and its compose service
+(`container_label_com_docker_compose_service="app"`).
+
+```promql
+# CPU cores used, by service
+sum by (container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total{name!=""}[5m]))
+# memory in use (working set: what the kernel can't simply drop), by container
+container_memory_working_set_bytes{name!=""}
+# network received, bytes per second, by container
+rate(container_network_receive_bytes_total{name!=""}[5m])
+```
+
+Only `cpu`, `memory` and `network` are enabled (`--enable_metrics`), and only
+the compose service label is copied from Docker's labels: the defaults would export disk,
+process, TCP and per-CPU series plus every Docker label for every container, ten times more
+series for nothing we graph. OOM events are left out: cAdvisor reads them from `/dev/kmsg`,
+which an unprivileged container doesn't get, so the counter would always say 0.
+
+**What it can see, and how.** cAdvisor runs unprivileged (read-only, all capabilities
+dropped), with three openings, each for one kind of data:
+
+| Setting | Why |
+|---|---|
+| `cgroup: host` | In its own cgroup namespace it sees only its own cgroup (`0::/`). With the host's, the read-only `/sys/fs/cgroup` Docker gives it shows `docker/<id>` for every container. |
+| `pid: host` | Network counters are per network namespace: cAdvisor reads `/proc/<pid>/net/dev` of a process in each container, so it must see those processes. |
+| volume `docker-layerdb` (read-only) | The docker factory maps each container to its overlay2 layer via `/var/lib/docker/image/overlay2/layerdb/mounts/<id>/mount-id` and skips containers it can't map. |
+
+The usual cAdvisor recipe bind-mounts `/`, `/sys` and `/var/lib/docker` from the host. On
+Docker Desktop with WSL integration a bind mount resolves in the WSL distro, not in the
+engine's VM: those are the wrong directories (and Docker creates any missing one, empty, in
+the distro). `docker-layerdb` is instead a `local` volume with `o: bind`: the engine itself
+does the mount, so the path is the engine's own, on Docker Desktop and on plain Linux alike.
+And only the layer map is mounted, not the containers' files.
+
+**The Docker socket goes through a proxy.** cAdvisor asks Docker which cgroup is which
+container. The socket is root on the Docker host even mounted `:ro` (that protects the file,
+not the API behind it). So `docker-proxy` (tecnativa/docker-socket-proxy, HAProxy) is the
+only service that mounts it. It allows `GET` on `/containers`, `/info` and `/version`, and
+every other call gets `403`, all writes included. It sits on the `internal` network `docker-api`, shared only
+with cAdvisor. `deploy/compose_test.go` fails if another service mounts the socket or joins
+that network.
+
+**Docker's image store must be the classic one (overlay2).** Docker 29 defaults to the
+containerd image store. With it, cAdvisor also needs containerd's socket to recognise
+Docker containers (`container/docker/factory.go`: only when the storage driver is
+`overlayfs`). Docker Desktop keeps containerd's socket inside its VM, not reachable without running
+cAdvisor privileged (root on the Docker VM). Without it cAdvisor still exports cgroup IDs, but no names. So Docker Desktop runs with
+*Settings → General → Use containerd for pulling and storing images* **off**. Check with
+`docker info -f '{{.Driver}}'`; it should print `overlay2`. Switching hides images from the other
+store (rebuilt or pulled again on the next `make`); volumes are not affected.

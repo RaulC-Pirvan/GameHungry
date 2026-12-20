@@ -114,9 +114,9 @@ secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/gith
 admin-password: image ## Set the /admin password (hidden prompt): writes its bcrypt hash to .env
 	@./scripts/admin-password.sh $(IMAGE)
 
-monitoring: ## Start Prometheus (http://localhost:9090) and the Pushgateway (http://localhost:9091)
-	$(COMPOSE) --profile monitoring up -d prometheus pushgateway
-	@echo "Prometheus: http://localhost:9090/targets"
+monitoring: ## Start Prometheus (:9090), the Pushgateway (:9091), cAdvisor (:8089) and its Docker API proxy
+	$(COMPOSE) --profile monitoring up -d prometheus pushgateway docker-proxy cadvisor
+	@echo "Prometheus: http://localhost:9090/targets  cAdvisor: http://localhost:8089"
 
 prom-check: ## Validate deploy/prometheus/prometheus.yml with promtool (same image as the service)
 	docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/cfg:ro" $(PROM_IMAGE) check config /cfg/prometheus.yml

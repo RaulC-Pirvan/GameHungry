@@ -9,10 +9,12 @@ services:
       context: ..            # repo root, relative to this file
       dockerfile: Dockerfile
     image: gamehungry:dev
-    command: ["serve", "-addr", ":8080"] # all interfaces of the container; see ports and networks
+    # All interfaces of the container (see ports and networks); /metrics on its own port (12.1).
+    command: ["serve", "-addr", ":8080", "-metrics-addr", ":2112"]
     # Runs as the image's nonroot user: it only writes to its own volume, not to your files.
     ports:
       - "127.0.0.1:8080:8080" # only reachable from this machine (Tailscale later: tailscale serve 8080)
+      - "127.0.0.1:2112:2112" # Prometheus metrics, to look at with curl (make metrics)
     # Its own network, shared only with Floci (media bucket). Not "default": Jenkins, docker:dind
     # and the CI build containers live there and run code from pull requests.
     networks:

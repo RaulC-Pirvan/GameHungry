@@ -11,6 +11,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/RaulC-Pirvan/GameHungry/internal/generator"
+	"github.com/RaulC-Pirvan/GameHungry/internal/metrics"
 	"github.com/RaulC-Pirvan/GameHungry/internal/site"
 )
 
@@ -273,5 +274,68 @@ func TestHashPasswordCommand(t *testing.T) {
 	}
 	if err := hashPassword(strings.NewReader("short\n"), &out); err == nil {
 		t.Error("short password accepted")
+	}
+}
+
+// TestMetricsRouteLabels: through the real router, admin included, every request is labelled
+// with the pattern that matched, so /metrics has one series per route, not per URL.
+func TestMetricsRouteLabels(t *testing.T) {
+	s, err := site.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHandler(s, "../../content", "", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := metrics.NewRegistry()
+	served := metrics.NewHTTP(reg).Middleware(h)
+	for _, path := range []string{
+		"/reviews/battlefield-3-campaign/", "/admin/login", "/admin/reviews/any-slug/edit", "/no/such/page", "/healthz",
+	} {
+		served.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
+	}
+
+	rec := httptest.NewRecorder()
+	metrics.Handler(reg).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rec.Body.String()
+	for _, want := range []string{
+		`gamehungry_http_requests_total{code="200",method="GET",route="/reviews/{slug}/{$}"} 1`,
+		`gamehungry_http_requests_total{code="200",method="GET",route="/admin/login"} 1`,
+		// not logged in: redirected by requireAuth, still labelled with the admin route
+		`gamehungry_http_requests_total{code="303",method="GET",route="/admin/reviews/{slug}/edit"} 1`,
+		`gamehungry_http_requests_total{code="404",method="GET",route="/"} 1`, // the preview's catch-all
+		`gamehungry_http_requests_total{code="200",method="GET",route="/healthz"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics has no %s", want)
+		}
+	}
+	if strings.Contains(body, "battlefield-3-campaign") || strings.Contains(body, "any-slug") {
+		t.Error("a raw path leaked into a label")
+	}
+}
+
+// TestGeneratePushesMetrics: with -pushgateway the run's gauges are pushed; a dead Pushgateway
+// only logs a warning, the site is still generated.
+func TestGeneratePushesMetrics(t *testing.T) {
+	var paths []string
+	pg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+	}))
+	out := t.TempDir()
+	if err := generate([]string{"-content", "../../content", "-out", out, "-pushgateway", pg.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 1 || paths[0] != "POST /metrics/job/gamehungry_generate" {
+		t.Errorf("pushes = %v", paths)
+	}
+
+	pg.Close()
+	if err := generate([]string{"-content", "../../content", "-out", out, "-pushgateway", pg.URL}); err != nil {
+		t.Errorf("generate failed because the Pushgateway is down: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "index.html")); err != nil {
+		t.Errorf("no site: %v", err)
 	}
 }

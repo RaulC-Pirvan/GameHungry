@@ -12,7 +12,7 @@ AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token discord-test deploy-local smoke-local deploys-local rollback-local bao
+.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token metrics discord-test deploy-local smoke-local deploys-local rollback-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -112,6 +112,9 @@ secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/gith
 
 admin-password: image ## Set the /admin password (hidden prompt): writes its bcrypt hash to .env
 	@./scripts/admin-password.sh $(IMAGE)
+
+metrics: ## Show the app's own Prometheus metrics (gamehungry_*) from :2112
+	@curl -fsS http://127.0.0.1:2112/metrics | grep '^gamehungry_'
 
 publish-token: ## Store the GitHub token the admin publishes with (hidden prompt), restart the app
 	@./scripts/publish-token.sh RaulC-Pirvan/GameHungry $(PUBLISH_TOKEN_FILE)

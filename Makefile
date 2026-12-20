@@ -4,8 +4,11 @@
 COMPOSE := docker compose $(if $(wildcard .env),--env-file .env) -f deploy/docker-compose.yml
 IMAGE   := gamehungry:dev
 PROM_IMAGE := prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+LOKI_IMAGE := grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+ALLOY_IMAGE := grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
 # The app's GitHub token file (11.10): must exist for compose; empty means Publish is off.
 PUBLISH_TOKEN_FILE := deploy/secrets/github-publish-token
+GRAFANA_PASSWORD_FILE := deploy/secrets/grafana-admin-password
 # nodynamic: build the WebP encoder without its optional libwebp loader (keeps the binary static).
 export GOFLAGS := -tags=nodynamic
 TF_LOCAL := terraform -chdir=infra/envs/local
@@ -13,7 +16,7 @@ AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token metrics monitoring prom-check prom-reload discord-test deploy-local smoke-local deploys-local rollback-local bao
+.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token metrics monitoring grafana-ready grafana-password log-check prom-check prom-reload discord-test deploy-local smoke-local deploys-local rollback-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -114,9 +117,21 @@ secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/gith
 admin-password: image ## Set the /admin password (hidden prompt): writes its bcrypt hash to .env
 	@./scripts/admin-password.sh $(IMAGE)
 
-monitoring: ## Start Prometheus (:9090), the Pushgateway (:9091), cAdvisor (:8089) and its Docker API proxy
-	$(COMPOSE) --profile monitoring up -d prometheus pushgateway docker-proxy cadvisor
+monitoring: grafana-ready ## Start Prometheus (:9090), Pushgateway (:9091), cAdvisor (:8089), Loki, Alloy (:12345), Grafana (:3000)
+	$(COMPOSE) --profile monitoring up -d prometheus pushgateway docker-proxy cadvisor loki alloy grafana
 	@echo "Prometheus: http://localhost:9090/targets  cAdvisor: http://localhost:8089"
+	@echo "Grafana: http://localhost:3000 (user admin)  Alloy: http://localhost:12345"
+
+# Grafana creates its admin from the password file on its first start: it must not be empty.
+grafana-ready:
+	@test -s $(GRAFANA_PASSWORD_FILE) || { echo "No Grafana admin password yet: run make grafana-password" >&2; exit 1; }
+
+grafana-password: ## Set Grafana's admin password (hidden prompt); also updates a running Grafana
+	@./scripts/grafana-password.sh $(GRAFANA_PASSWORD_FILE) $(COMPOSE) --profile monitoring
+
+log-check: ## Validate deploy/loki/loki.yaml and deploy/alloy/config.alloy (same images as the services)
+	docker run --rm -v "$(CURDIR)/deploy/loki:/cfg:ro" $(LOKI_IMAGE) -config.file=/cfg/loki.yaml -verify-config
+	docker run --rm --entrypoint /bin/alloy -v "$(CURDIR)/deploy/alloy:/cfg:ro" $(ALLOY_IMAGE) validate /cfg/config.alloy
 
 prom-check: ## Validate deploy/prometheus/prometheus.yml with promtool (same image as the service)
 	docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/cfg:ro" $(PROM_IMAGE) check config /cfg/prometheus.yml

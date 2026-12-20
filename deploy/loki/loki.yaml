@@ -1,0 +1,39 @@
+# Loki (12.4): one process, everything on the loki-data volume. Alloy pushes, Grafana queries.
+auth_enabled: false   # single tenant; only reachable on the compose network and 127.0.0.1
+
+server:
+  http_listen_port: 3100
+  log_level: warn     # its own logs end up in Loki too: keep them short
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory   # no cluster, no Consul/etcd
+
+schema_config:
+  configs:
+    - from: 2026-12-01   # schema in force from this day on; a new schema gets a new entry
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h       # tsdb needs daily index tables
+
+limits_config:
+  retention_period: 14d   # the compactor deletes older chunks
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+analytics:
+  reporting_enabled: false   # no usage stats to Grafana Labs

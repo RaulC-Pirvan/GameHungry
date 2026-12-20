@@ -93,7 +93,7 @@ func TestAdminIsolatedFromCI(t *testing.T) {
 
 // TestDockerSocketOnlyBehindProxy: the Docker socket is root on the Docker host, even mounted
 // read-only, so only docker-proxy (which allows GET on containers, info and version) mounts
-// it, and only cAdvisor shares its network.
+// it, and only cAdvisor and Alloy share its network.
 func TestDockerSocketOnlyBehindProxy(t *testing.T) {
 	c := loadCompose(t)
 	for name, svc := range c.Services {
@@ -110,7 +110,7 @@ func TestDockerSocketOnlyBehindProxy(t *testing.T) {
 				t.Errorf("%s mounts the Docker socket (%s): go through docker-proxy", name, src)
 			}
 		}
-		if name != "docker-proxy" && name != "cadvisor" && slices.Contains(networks(svc.Networks), "docker-api") {
+		if !slices.Contains([]string{"docker-proxy", "cadvisor", "alloy"}, name) && slices.Contains(networks(svc.Networks), "docker-api") {
 			t.Errorf("%s is on the docker-api network", name)
 		}
 	}

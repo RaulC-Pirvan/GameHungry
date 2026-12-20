@@ -1,5 +1,5 @@
 # Where Grafana loads dashboards from (12.5): JSON files in deploy/grafana/dashboards,
-# mounted at /etc/grafana/dashboards. Each subdirectory becomes a Grafana folder.
+# mounted (with all of deploy/grafana) at /etc/grafana/repo/dashboards. Each subdirectory becomes a Grafana folder.
 apiVersion: 1
 
 providers:
@@ -9,5 +9,5 @@ providers:
     disableDeletion: true    # nor delete it
     updateIntervalSeconds: 30  # a changed file shows up within 30s, no restart
     options:
-      path: /etc/grafana/dashboards
+      path: /etc/grafana/repo/dashboards
       foldersFromFilesStructure: true

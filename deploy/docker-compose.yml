@@ -429,6 +429,7 @@ services:
     image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
     profiles: [monitoring]
     environment:
+      GF_PATHS_PROVISIONING: /etc/grafana/repo/provisioning   # datasources, dashboard provider
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password   # first start only
       GF_SERVER_ROOT_URL: http://localhost:3000
@@ -440,11 +441,13 @@ services:
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       # Grafana would otherwise download unpinned plugins at every start (cloudwatch, traces...).
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_SECURITY_X_XSS_PROTECTION: "false"   # header browsers dropped; Grafana warns it's deprecated
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro   # datasources, dashboard provider
-      - ./grafana/dashboards:/etc/grafana/dashboards:ro       # dashboard JSON, one folder per directory
+      # One mount for all of deploy/grafana: a bind mount pins its directory, so one that git
+      # deletes and recreates (checking out a branch without it, then back) goes stale.
+      - ./grafana:/etc/grafana/repo:ro
       - grafana-data:/var/lib/grafana   # its SQLite DB: users, preferences, edits
     secrets:
       - grafana_admin_password

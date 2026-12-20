@@ -423,7 +423,7 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Dashboards and log search (12.4: Loki datasource; 12.5 provisions the rest), :3000.
+  # Dashboards and log search (12.4), :3000. Datasources and dashboards are files (12.5).
   # Login admin; the password comes from a secret file set by "make grafana-password".
   grafana:
     image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
@@ -443,7 +443,8 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro   # datasources, dashboard provider
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro       # dashboard JSON, one folder per directory
       - grafana-data:/var/lib/grafana   # its SQLite DB: users, preferences, edits
     secrets:
       - grafana_admin_password

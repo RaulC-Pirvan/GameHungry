@@ -16,7 +16,7 @@ AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token metrics monitoring grafana-ready grafana-password log-check prom-check prom-reload discord-test deploy-local smoke-local deploys-local rollback-local bao
+.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token metrics monitoring grafana-ready grafana-password grafana-export log-check prom-check prom-reload discord-test deploy-local smoke-local deploys-local rollback-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -128,6 +128,10 @@ grafana-ready:
 
 grafana-password: ## Set Grafana's admin password (hidden prompt); also updates a running Grafana
 	@./scripts/grafana-password.sh $(GRAFANA_PASSWORD_FILE) $(COMPOSE) --profile monitoring
+
+grafana-export: ## Export a dashboard from Grafana into the repo: make grafana-export uid=<uid> out=deploy/grafana/dashboards/<Folder>/<name>.json
+	@test -n "$(uid)" -a -n "$(out)" || { echo "usage: make grafana-export uid=<uid> out=deploy/grafana/dashboards/<Folder>/<name>.json" >&2; exit 1; }
+	@./scripts/grafana-export.sh $(uid) $(out) $(GRAFANA_PASSWORD_FILE)
 
 log-check: ## Validate deploy/loki/loki.yaml and deploy/alloy/config.alloy (same images as the services)
 	docker run --rm -v "$(CURDIR)/deploy/loki:/cfg:ro" $(LOKI_IMAGE) -config.file=/cfg/loki.yaml -verify-config

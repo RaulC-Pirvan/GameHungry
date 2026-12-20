@@ -9,6 +9,7 @@ ALLOY_IMAGE := grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d36
 # The app's GitHub token file (11.10): must exist for compose; empty means Publish is off.
 PUBLISH_TOKEN_FILE := deploy/secrets/github-publish-token
 GRAFANA_PASSWORD_FILE := deploy/secrets/grafana-admin-password
+ALERT_WEBHOOK_FILE := deploy/secrets/discord-webhook
 # nodynamic: build the WebP encoder without its optional libwebp loader (keeps the binary static).
 export GOFLAGS := -tags=nodynamic
 TF_LOCAL := terraform -chdir=infra/envs/local
@@ -16,7 +17,7 @@ AWS_LOCAL := aws --profile floci
 CDN_LOCAL := gamehungry-local-site # comment of the local CloudFront distribution (infra/modules/cdn)
 
 .DEFAULT_GOAL := help
-.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token metrics monitoring grafana-ready grafana-password grafana-export log-check prom-check prom-reload discord-test deploy-local smoke-local deploys-local rollback-local bao
+.PHONY: help run test cover lint build image image-check up down logs ps status generate clean reset-aws tf-init tf-plan tf-apply tf-destroy ruleset registry-ls openbao unseal openbao-snapshot openbao-ready openbao-access jenkins-approle aws-engine secret-set admin-password publish-token metrics monitoring grafana-ready alert-webhook-ready alert-webhook alert-test grafana-password grafana-export log-check prom-check prom-reload discord-test deploy-local smoke-local deploys-local rollback-local bao
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -117,7 +118,7 @@ secret-set: ## Change one field of a secret, e.g. make secret-set p=jenkins/gith
 admin-password: image ## Set the /admin password (hidden prompt): writes its bcrypt hash to .env
 	@./scripts/admin-password.sh $(IMAGE)
 
-monitoring: grafana-ready ## Start Prometheus (:9090), Pushgateway (:9091), cAdvisor (:8089), Loki, Alloy (:12345), Grafana (:3000)
+monitoring: grafana-ready alert-webhook-ready ## Start Prometheus (:9090), Pushgateway (:9091), cAdvisor (:8089), Loki, Alloy (:12345), Grafana (:3000)
 	$(COMPOSE) --profile monitoring up -d prometheus pushgateway docker-proxy cadvisor loki alloy grafana
 	@echo "Prometheus: http://localhost:9090/targets  cAdvisor: http://localhost:8089"
 	@echo "Grafana: http://localhost:3000 (user admin)  Alloy: http://localhost:12345"
@@ -125,6 +126,18 @@ monitoring: grafana-ready ## Start Prometheus (:9090), Pushgateway (:9091), cAdv
 # Grafana creates its admin from the password file on its first start: it must not be empty.
 grafana-ready:
 	@test -s $(GRAFANA_PASSWORD_FILE) || { echo "No Grafana admin password yet: run make grafana-password" >&2; exit 1; }
+
+# Grafana refuses to start with an empty Discord webhook in its contact point.
+alert-webhook-ready:
+	@test -s $(ALERT_WEBHOOK_FILE) || { echo "No Discord webhook for alerts yet: source scripts/bao-login.sh, then make alert-webhook" >&2; exit 1; }
+
+alert-webhook: ## Copy the Discord webhook from OpenBao for Grafana's alerts (needs BAO_TOKEN), recreate Grafana
+	@./scripts/alert-webhook.sh $(ALERT_WEBHOOK_FILE)
+	@# A secret is a file bind mount: the new file (new inode) is only seen by a new container.
+	$(COMPOSE) --profile monitoring up -d --force-recreate grafana
+
+alert-test: ## Send a test alert through Grafana's Discord contact point
+	@./scripts/alert-test.sh $(GRAFANA_PASSWORD_FILE)
 
 grafana-password: ## Set Grafana's admin password (hidden prompt); also updates a running Grafana
 	@./scripts/grafana-password.sh $(GRAFANA_PASSWORD_FILE) $(COMPOSE) --profile monitoring

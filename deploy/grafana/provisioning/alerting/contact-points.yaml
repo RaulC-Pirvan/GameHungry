@@ -1,0 +1,35 @@
+# Where alerts go (12.7): the Discord channel Jenkins already posts to (task 10.7). The
+# webhook URL is a secret file, written by "make alert-webhook" from OpenBao, never in Git.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: discord
+    receivers:
+      - uid: gh-discord
+        type: discord
+        disableResolveMessage: false   # also say when it's fixed
+        settings:
+          url: $__file{/run/secrets/discord_webhook}
+          title: '{{ template "gamehungry.title" . }}'
+          message: '{{ template "gamehungry.message" . }}'
+
+# Message layout: one line per alert, firing first, then resolved.
+templates:
+  - orgId: 1
+    name: gamehungry
+    template: |
+      {{ define "gamehungry.title" }}{{ if gt (len .Alerts.Firing) 0 }}🔴 {{ len .Alerts.Firing }} firing{{ end }}{{ if and (gt (len .Alerts.Firing) 0) (gt (len .Alerts.Resolved) 0) }}, {{ end }}{{ if gt (len .Alerts.Resolved) 0 }}✅ {{ len .Alerts.Resolved }} resolved{{ end }}: {{ .CommonLabels.alertname }}{{ end }}
+      {{ define "gamehungry.message" }}{{ range .Alerts.Firing }}**[{{ .Labels.severity }}] {{ .Annotations.summary }}**
+      {{ .Annotations.description }}
+      {{ end }}{{ range .Alerts.Resolved }}~~{{ .Annotations.summary }}~~ (resolved)
+      {{ end }}{{ end }}
+
+# Every alert goes to Discord, grouped by rule: one message for "3 containers gone", not three.
+policies:
+  - orgId: 1
+    receiver: discord
+    group_by: [alertname]
+    group_wait: 30s        # wait for more alerts of the same rule before the first message
+    group_interval: 5m     # then at most one update per group every 5 minutes
+    repeat_interval: 12h   # remind about what is still firing twice a day

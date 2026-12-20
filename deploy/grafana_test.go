@@ -136,3 +136,90 @@ func TestGrafanaDashboards(t *testing.T) {
 		t.Fatal("no dashboards found")
 	}
 }
+
+// TestGrafanaAlerting: every alert rule has a unique uid, queries provisioned datasources,
+// has a condition that names one of its queries, a severity and a summary; and the
+// notification policy sends to a contact point that exists.
+func TestGrafanaAlerting(t *testing.T) {
+	known := provisionedDatasources(t)
+	known["__expr__"] = true // Grafana's server-side expressions (threshold, math, reduce)
+
+	data, err := os.ReadFile("grafana/provisioning/alerting/rules.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules struct {
+		Groups []struct {
+			Name, Folder string
+			Rules        []struct {
+				UID, Title, Condition string
+				Data                  []struct {
+					RefID         string `yaml:"refId"`
+					DatasourceUID string `yaml:"datasourceUid"`
+				}
+				Labels      map[string]string
+				Annotations map[string]string
+			}
+		}
+	}
+	if err := yaml.Unmarshal(data, &rules); err != nil {
+		t.Fatal(err)
+	}
+	uids := map[string]bool{}
+	n := 0
+	for _, g := range rules.Groups {
+		if g.Folder == "" {
+			t.Errorf("group %q has no folder", g.Name)
+		}
+		for _, r := range g.Rules {
+			n++
+			if r.UID == "" || len(r.UID) > 40 || uids[r.UID] {
+				t.Errorf("rule %q: uid %q must be set, unique and at most 40 characters", r.Title, r.UID)
+			}
+			uids[r.UID] = true
+			refs := map[string]bool{}
+			for _, d := range r.Data {
+				refs[d.RefID] = true
+				if !known[d.DatasourceUID] {
+					t.Errorf("rule %q: datasource uid %q is not provisioned", r.Title, d.DatasourceUID)
+				}
+			}
+			if !refs[r.Condition] {
+				t.Errorf("rule %q: condition %q is none of its queries", r.Title, r.Condition)
+			}
+			if s := r.Labels["severity"]; s != "critical" && s != "warning" {
+				t.Errorf("rule %q: severity %q, want critical or warning", r.Title, s)
+			}
+			if r.Annotations["summary"] == "" {
+				t.Errorf("rule %q: no summary, the notification would say nothing", r.Title)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no alert rules parsed")
+	}
+
+	data, err = os.ReadFile("grafana/provisioning/alerting/contact-points.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cp struct {
+		ContactPoints []struct{ Name string } `yaml:"contactPoints"`
+		Policies      []struct{ Receiver string }
+	}
+	if err := yaml.Unmarshal(data, &cp); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, c := range cp.ContactPoints {
+		names[c.Name] = true
+	}
+	if len(cp.Policies) == 0 {
+		t.Fatal("no notification policy: alerts would go nowhere")
+	}
+	for _, p := range cp.Policies {
+		if !names[p.Receiver] {
+			t.Errorf("policy sends to %q, which is not a contact point", p.Receiver)
+		}
+	}
+}

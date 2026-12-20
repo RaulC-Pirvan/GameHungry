@@ -262,7 +262,9 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # The directory, not the file: a file mount pins the inode, so a git checkout (new file)
+      # would go unseen even by make prom-reload.
+      - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus   # the image's data dir, owned by nobody: the volume inherits it
     # default: Jenkins, OpenBao, the Pushgateway. admin: the app's /metrics (11.11 keeps the
     # app off default; Prometheus is trusted infrastructure, not pull request code).
@@ -305,8 +307,8 @@ services:
 
   # Read-only gateway to the Docker API for cAdvisor (12.3). The socket itself is root on the
   # Docker host, even mounted :ro (that only stops writes to the file, not API calls). This
-  # HAProxy lets through GET on containers, info and version only; anything else (create,
-  # exec, images, every POST) gets 403. Reachable only on the internal docker-api network.
+  # HAProxy lets through GET on containers, networks, info and version only; anything else
+  # (create, exec, images, every POST) gets 403. Reachable only on the internal docker-api network.
   docker-proxy:
     image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
     profiles: [monitoring]
@@ -314,6 +316,7 @@ services:
       CONTAINERS: 1  # GET /containers/... (names, labels, image of each container)
       INFO: 1        # GET /info (storage driver, Docker root dir)
       VERSION: 1     # GET /version
+      NETWORKS: 1    # GET /networks (Alloy's discovery labels each container with its networks)
       POST: 0        # no write method at all
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -366,12 +369,111 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Log store (12.4): Alloy pushes container logs here, Grafana queries them. 14 days kept.
+  loki:
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    profiles: [monitoring]
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    ports:
+      - "127.0.0.1:3100:3100"   # LogQL API, e.g. for logcli; Grafana is the UI
+    volumes:
+      - ./loki:/etc/loki:ro       # directory mount, like Prometheus
+      - loki-data:/loki          # owned by the image's user 10001: the volume inherits it
+    restart: unless-stopped
+    # No healthcheck: the image is distroless (no shell, no wget). Prometheus watches
+    # up{job="loki"} instead, and /ready on :3100 answers once the ring settles (~15s).
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Log shipper (12.4): reads every container's logs through the Docker API proxy and pushes
+  # them to Loki. Remembers how far it got (alloy-data), so a restart doesn't resend. UI :12345
+  alloy:
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    profiles: [monitoring]
+    user: "473:473"              # the image's alloy user (it would run as root otherwise)
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=0.0.0.0:12345   # default is 127.0.0.1: Prometheus couldn't scrape it
+      - --disable-reporting
+    ports:
+      - "127.0.0.1:12345:12345"  # pipeline graph and component health
+    volumes:
+      - ./alloy:/etc/alloy:ro     # directory mount, like Prometheus
+      - alloy-data:/var/lib/alloy/data   # positions; owned by 473 in the image
+    networks:
+      - default      # Loki, and Prometheus scrapes it here
+      - docker-api   # the proxy
+    depends_on:
+      - docker-proxy
+      - loki
+    restart: unless-stopped
+    healthcheck:
+      # No wget/curl in the image: bash's /dev/tcp sends the GET, 200 on /-/ready is healthy.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Dashboards and log search (12.4: Loki datasource; 12.5 provisions the rest), :3000.
+  # Login admin; the password comes from a secret file set by "make grafana-password".
+  grafana:
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password   # first start only
+      GF_SERVER_ROOT_URL: http://localhost:3000
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"   # no phoning home
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # Grafana would otherwise download unpinned plugins at every start (cloudwatch, traces...).
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana   # its SQLite DB: users, preferences, edits
+    secrets:
+      - grafana_admin_password
+    # The password file is yours with mode 0640: your group lets Grafana's user read it.
+    group_add:
+      - "${GID:-1000}"
+    depends_on:
+      - loki
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+    read_only: true
+    tmpfs: [/tmp, /var/log/grafana]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
 secrets:
   # Fine-grained GitHub token for Publish (contents + pull requests: write, this repo only).
   # Written by "make publish-token", git-ignored; empty means Publish is off. A mounted file,
   # so docker inspect never shows it (compose can't copy secrets into a read-only container).
   github_publish_token:
     file: ./secrets/github-publish-token
+  # Grafana's admin password, written by "make grafana-password", git-ignored.
+  grafana_admin_password:
+    file: ./secrets/grafana-admin-password
   # Written by "make jenkins-approle", git-ignored.
   casc_vault:
     file: ./jenkins/secrets/casc-vault.properties
@@ -384,7 +486,7 @@ secrets:
 networks:
   admin:
   docker-api:
-    internal: true   # no way out: only cAdvisor talks to the Docker API proxy
+    internal: true   # no way out: only cAdvisor and Alloy talk to the Docker API proxy
 
 # Named volumes: created and owned by Docker, survive "down" (but not "down -v").
 volumes:
@@ -397,6 +499,9 @@ volumes:
   docker-data:
   registry-data:
   openbao-data:
+  loki-data:
+  alloy-data:
+  grafana-data:
   # Not a data volume: a read-only bind of the engine's layer map for cAdvisor. The engine
   # mounts it, so the path is the engine's own (on Docker Desktop: the VM, not the distro).
   docker-layerdb:

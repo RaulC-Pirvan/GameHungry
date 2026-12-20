@@ -4,8 +4,10 @@ Phase 12: metrics (Prometheus), logs (Loki), dashboards and alerts (Grafana), al
 This page grows with each task.
 
 ```
-make monitoring    # Prometheus http://localhost:9090 and the Pushgateway http://localhost:9091
+make grafana-password  # once: Grafana's admin password (hidden prompt)
+make monitoring    # Prometheus :9090, Pushgateway :9091, cAdvisor :8089, Loki :3100, Alloy :12345, Grafana :3000
 make prom-check    # validate deploy/prometheus/prometheus.yml (also a CI stage)
+make log-check     # validate the Loki and Alloy configs (also a CI stage)
 make prom-reload   # re-read the config without a restart
 ```
 
@@ -83,7 +85,9 @@ every main build updates these values.
 ## Prometheus (12.2)
 
 The `prometheus` service (profile `monitoring`) reads its configuration from
-[deploy/prometheus/prometheus.yml](../deploy/prometheus/prometheus.yml), mounted read-only,
+[deploy/prometheus/prometheus.yml](../deploy/prometheus/prometheus.yml) (its directory is mounted
+read-only: a single-file bind mount pins the file's inode, so after a `git checkout` replaced
+the file even `make prom-reload` kept reading the old one),
 scrapes every 15 s and keeps 15 days or 2 GB in the `prometheus-data` volume, whichever
 limit comes first. Targets: http://localhost:9090/targets.
 
@@ -95,6 +99,9 @@ limit comes first. Targets: http://localhost:9090/targets.
 | `jenkins` | `jenkins:8080/prometheus/` | builds (result, duration per job), queue, executors, JVM; from the `prometheus` plugin |
 | `openbao` | `openbao:8200/v1/sys/metrics?format=prometheus` | requests, tokens, leases, audit health, and `vault_core_unsealed` |
 | `cadvisor` | `cadvisor:8080` | CPU, memory and network of every container (12.3) |
+| `loki` | `loki:3100` | lines and bytes received, query latency (12.4) |
+| `alloy` | `alloy:12345` | lines read per container, push errors and retries (12.4) |
+| `grafana` | `grafana:3000` | Grafana's own HTTP, DB and datasource request metrics (12.4) |
 
 **Networks.** Prometheus is on `default` (Jenkins, OpenBao, Pushgateway) and on `admin`,
 the only way to the app since 11.11. `deploy/compose_test.go` allows exactly Floci and
@@ -178,3 +185,73 @@ cAdvisor privileged (root on the Docker VM). Without it cAdvisor still exports c
 *Settings → General → Use containerd for pulling and storing images* **off**. Check with
 `docker info -f '{{.Driver}}'`; it should print `overlay2`. Switching hides images from the other
 store (rebuilt or pulled again on the next `make`); volumes are not affected.
+
+## Logs: Loki and Grafana Alloy (12.4)
+
+Every container's stdout and stderr ends up in Loki, searchable from Grafana
+(http://localhost:3000 → Explore → Loki). Kept 14 days.
+
+```
+container stdout/stderr ── Docker API ──> docker-proxy ──> Alloy ──push──> Loki <──query── Grafana
+```
+
+- **Alloy** ([deploy/alloy/config.alloy](../deploy/alloy/config.alloy)) discovers containers
+  every 15 s and follows their logs through the Docker API, behind the same read-only
+  `docker-proxy` as cAdvisor (`GET /containers/<id>/logs`; `NETWORKS: 1` was added for the
+  discovery's network labels). Not log files: on Docker Desktop those are in the engine VM,
+  and a bind mount would point into the WSL distro (see cAdvisor above). It remembers how far
+  it read in the `alloy-data` volume, so a restart doesn't send lines twice. Its UI on
+  http://localhost:12345 shows the pipeline and each component's health.
+- **Loki** ([deploy/loki/loki.yaml](../deploy/loki/loki.yaml)) runs as one process with
+  everything on the `loki-data` volume (TSDB index, filesystem chunks); the compactor deletes
+  chunks older than `retention_period`. No auth: single tenant, only on the compose network
+  and `127.0.0.1:3100`.
+- **Grafana** gets the Loki datasource from
+  [deploy/grafana/provisioning/datasources/loki.yaml](../deploy/grafana/provisioning/datasources/loki.yaml),
+  read-only in the UI. 12.5 provisions the rest the same way.
+
+**Labels.** Loki indexes labels, not text, so they stay few and low-cardinality:
+
+| Label | Example | From |
+|---|---|---|
+| `service` | `app`, `jenkins`, `openbao` | compose service |
+| `container` | `gamehungry-app-1` | container name |
+| `stream` | `stdout`, `stderr` | Docker |
+| `source` | `docker` | fixed: how the line was collected |
+
+Everything else is filtered at query time. The app logs JSON (slog), so `| json` turns its
+fields into filterable values:
+
+```logql
+# every line of one service
+{service="jenkins"}
+# app requests that failed
+{service="app"} | json | status >= 500
+# warnings and errors from the app
+{service="app"} | json | level=~"WARN|ERROR"
+# lines containing a word, across all services
+{source="docker"} |= "sealed"
+# error lines per service, per minute (a metric from logs)
+sum by (service) (count_over_time({source="docker"} |~ "(?i)error" [1m]))
+```
+
+**What is not collected.** CI build containers run inside `docker` (dind), not on Docker
+Desktop's engine, so the proxy doesn't see them; their output is in the Jenkins build log.
+The static site on S3/CloudFront has no container (its logs are 12.8's CloudWatch).
+
+**Grafana's admin.** `make grafana-password` asks for the password twice (hidden) and writes
+`deploy/secrets/grafana-admin-password` (git-ignored, mode 0640). Grafana reads it through
+`GF_SECURITY_ADMIN_PASSWORD__FILE` only when it creates its database (first start); later
+runs of `make grafana-password` also reset it in the running Grafana through `grafana cli`,
+with the password on stdin. `make monitoring` refuses to start without the file. Sign-up and
+anonymous access are off, so every API call needs a login.
+
+**Hardening.** All three images are pinned by digest and run as non-root users (Loki 10001,
+Alloy 473 instead of its default root, Grafana 472 with your group for the password file),
+read-only root filesystems, all capabilities dropped, `no-new-privileges`, UIs on
+`127.0.0.1` only. Grafana has `GF_PLUGINS_PREINSTALL_DISABLED`: otherwise it downloads
+unpinned plugins (CloudWatch, traces, drilldown apps...) from grafana.com on every start;
+the Loki datasource is built in. Usage reporting and update checks are off in all three.
+Loki's image is distroless (no shell, no `wget`), so it has no compose healthcheck:
+Prometheus' `up{job="loki"}` covers it. Alloy's image has no HTTP client either; its
+healthcheck sends `GET /-/ready` with bash's `/dev/tcp`.

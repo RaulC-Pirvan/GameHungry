@@ -58,6 +58,7 @@ STYLE = [
   docker:    '1;37;104', // white on bright blue
   publish:   '1;30;106', // black on bright cyan
   promtool:  '1;37;41',  // white on red (Prometheus' color)
+  logcheck:  '1;30;43',  // black on yellow (Grafana's color)
 ]
 
 pipeline {
@@ -178,6 +179,22 @@ pipeline {
             banner('promtool', STYLE.promtool)
             // Same Prometheus version as the compose service: a config it can't load never merges.
             sh 'promtool check config deploy/prometheus/prometheus.yml'
+          }
+        }
+
+        stage('Logging config') {
+          steps {
+            banner('loki + alloy', STYLE.logcheck)
+            // Same images as the compose services. Loki's is distroless (no shell), so it can't be
+            // a docker agent: plain docker run, with the workspace path that dind also mounts.
+            sh '''
+              docker run --rm -v "$WORKSPACE/deploy/loki:/cfg:ro" \
+                grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e \
+                -config.file=/cfg/loki.yaml -verify-config
+              docker run --rm --entrypoint /bin/alloy -v "$WORKSPACE/deploy/alloy:/cfg:ro" \
+                grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74 \
+                validate /cfg/config.alloy
+            '''
           }
         }
 

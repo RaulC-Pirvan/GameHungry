@@ -1,0 +1,42 @@
+// Grafana Alloy (12.4): ships every container's stdout/stderr to Loki. Logs come through the
+// Docker API (docker-proxy, read-only), not log files: on Docker Desktop those live in the VM.
+
+// Which containers exist, refreshed every 15s.
+discovery.docker "containers" {
+  host             = "tcp://docker-proxy:2375"
+  refresh_interval = "15s"
+}
+
+// Turn Docker metadata into a few Loki labels (labels are indexed: keep them low-cardinality).
+discovery.relabel "containers" {
+  targets = []   // only its rules are used, by loki.source.docker below
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"   // Docker names start with a slash
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"  // stdout or stderr
+  }
+}
+
+// Follows each container's logs (GET /containers/<id>/logs?follow=1).
+loki.source.docker "containers" {
+  host          = "tcp://docker-proxy:2375"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  labels        = {"source" = "docker"}
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

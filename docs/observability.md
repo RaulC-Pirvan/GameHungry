@@ -263,13 +263,23 @@ loaded at start and kept in step while it runs. A fresh `grafana-data` volume gi
 Grafana; the volume only holds users, preferences and what the UI saves on its own.
 
 ```
-deploy/grafana/
-  provisioning/                     -> /etc/grafana/provisioning (read-only)
+deploy/grafana/                     -> /etc/grafana/repo (read-only, one mount)
+  provisioning/                     GF_PATHS_PROVISIONING points here
     datasources/datasources.yaml    Prometheus (uid prometheus, default) and Loki (uid loki)
     dashboards/dashboards.yaml      the provider: where dashboard files are, and the rules
-  dashboards/                       -> /etc/grafana/dashboards (read-only)
-    GameHungry/logs.json            one Grafana folder per directory
+    alerting/alerting.yaml          empty for now (12.7)
+    plugins/plugins.yaml            empty: no app plugins
+  dashboards/
+    GameHungry/*.json               one Grafana folder per directory
 ```
+
+`deploy/grafana` is mounted once, as a whole. A bind mount pins the directory it was
+created with: when git deletes a directory (checking out a branch that doesn't have it) and
+recreates it, the container keeps showing the deleted one, empty. That happened with a
+separate mount for `dashboards/`. After checking out a branch older than `deploy/grafana`
+itself, recreate Grafana: `docker compose -f deploy/docker-compose.yml --profile monitoring
+up -d --force-recreate grafana`. The empty `alerting.yaml` and `plugins.yaml` exist because
+Grafana logs an error at every start for a missing provisioning directory.
 
 **Datasources.** Each has a fixed `uid`, which is what dashboards refer to, so a uid never
 changes once used. `editable: false` makes them read-only in the UI (deleting one through
@@ -295,5 +305,48 @@ that isn't provisioned.
 
 **The Logs dashboard** (folder GameHungry, uid `gamehungry-logs`): pick services and an
 optional case-insensitive regex; it shows log lines per service, lines that mention
-warn/error/fatal/panic per service, and the lines themselves. 12.6 adds the app, container
-and Jenkins dashboards next to it.
+warn/error/fatal/panic per service, and the lines themselves.
+
+## Dashboards (12.6)
+
+Four dashboards in the GameHungry folder, linked to each other at the top (every one is
+tagged `gamehungry`). Time range and refresh default to the last 6 hours, every 30 s.
+
+**App** (`gamehungry-app`, Prometheus job `app`, Pushgateway, Loki):
+
+- requests/s, share of 5xx, p95 latency, requests in flight, errors logged, uptime;
+- requests/s by route and by status code; p50/p95/p99 latency and p95 by route;
+- warnings and errors logged, memory (RSS and Go heap), goroutines;
+- site generation: result of the last `blog generate`, time since the last success,
+  duration, pages, reviews, drafts skipped;
+- the app's WARN and ERROR log lines from Loki.
+
+`/healthz` is left out of traffic and latency: the compose healthcheck calls it every few
+seconds and would drown real visits. Counters only exist once a route was hit after the
+app started, so the requests/s stat adds `or vector(0)` to say 0 instead of "No data".
+
+**Containers** (`gamehungry-containers`, cAdvisor), filter by compose service:
+
+- running containers, CPU (cores), memory, share of the host's memory, network in/out;
+- CPU, memory, network received and sent, per service;
+- a table with one row per container: CPU, memory, traffic, and time since it (re)started.
+
+**Jenkins** (`gamehungry-jenkins`, the Jenkins prometheus plugin), filter by job:
+
+- **success rate** and number of builds, the result and duration of the last `main` build,
+  queue length and busy executors;
+- **build duration** of each job's last build over time, and the success rate over time;
+- how long each stage of the last `main` build took; a table of jobs with last result,
+  duration, start, builds and successful builds;
+- queue and executors over time.
+
+The plugin's build counters (`default_jenkins_builds_total_build_count_total`, `..._success_...`)
+start at 0 when Jenkins starts, so the success rate is "since Jenkins last started". A
+time-window rate with `increase()` would be wrong here: a PR job's counter appears already
+at 1, and `increase()` doesn't count that first build, so most PR builds would be missed.
+PR jobs disappear from the metrics once their branch is merged and deleted.
+
+**Logs** (`gamehungry-logs`, 12.5): see above.
+
+Every query of every panel was run through Grafana's `/api/ds/query` against the live stack
+before committing; `deploy/grafana_test.go` keeps their datasource references valid.

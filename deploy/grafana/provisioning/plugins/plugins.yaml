@@ -1,0 +1,4 @@
+# App plugins to enable: none (GF_PLUGINS_PREINSTALL_DISABLED, built-in datasources only).
+# Grafana reads this directory at every start; keeping the file keeps it in Git.
+apiVersion: 1
+apps: []

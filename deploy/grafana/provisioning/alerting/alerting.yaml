@@ -1,0 +1,3 @@
+# Alert rules, contact points and notification policies: none yet, they come in 12.7.
+# Grafana reads this directory at every start; keeping the file keeps it in Git.
+apiVersion: 1

@@ -57,6 +57,7 @@ STYLE = [
   trivy:     '1;30;47',  // black on white
   docker:    '1;37;104', // white on bright blue
   publish:   '1;30;106', // black on bright cyan
+  promtool:  '1;37;41',  // white on red (Prometheus' color)
 ]
 
 pipeline {
@@ -165,6 +166,21 @@ pipeline {
           }
         }
 
+        stage('Prometheus config') {
+          agent {
+            docker {
+              image 'prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c'
+              args '--entrypoint='                 // entrypoint is prometheus; Jenkins needs a shell
+              reuseNode true
+            }
+          }
+          steps {
+            banner('promtool', STYLE.promtool)
+            // Same Prometheus version as the compose service: a config it can't load never merges.
+            sh 'promtool check config deploy/prometheus/prometheus.yml'
+          }
+        }
+
         stage('Secrets') {
           agent {
             docker {
@@ -266,6 +282,7 @@ pipeline {
         SITE_BUCKET = 'gamehungry-local-site'   // terraform output site_bucket_name (infra/envs/local)
         CDN_NAME    = 'gamehungry-local-site'   // comment of the CloudFront distribution (infra/modules/cdn)
         CDN_ORIGIN  = 'http://floci:4566'       // Floci serves the CDN when the Host header names it; on AWS: https://<domain>, no Host
+        PUSHGATEWAY_URL = 'http://pushgateway:9091' // generate pushes its duration and page counts (12.1)
       }
       stages {
         stage('Generate site') {
@@ -273,11 +290,13 @@ pipeline {
             banner('generate site', STYLE.publish)
             // Built by the image that was just scanned and pushed: what was tested is what gets published.
             // Same flags as "make generate": our UID (cleanWs can delete dist/), read-only container.
+            // Host network (the dind container's, on the compose network) to push the run's metrics
+            // to the Pushgateway (12.1); if monitoring isn't running that is only a warning.
             sh '''
               mkdir -p dist
-              docker run --rm --user "$(id -u):$(id -g)" --read-only \
+              docker run --rm --user "$(id -u):$(id -g)" --read-only --network host \
                 -v "$WORKSPACE/content:/srv/content:ro" -v "$WORKSPACE/dist:/srv/dist" \
-                "$IMAGE_TAG" generate -base-url "$SITE_URL"
+                "$IMAGE_TAG" generate -base-url "$SITE_URL" -pushgateway "$PUSHGATEWAY_URL"
               echo "Site: $(find dist -type f | wc -l) files, $(du -sh dist | cut -f1)"
             '''
             // Kept with the build: shows what each main build published (and a copy to roll back to).

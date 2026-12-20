@@ -1,7 +1,13 @@
 # Observability
 
 Phase 12: metrics (Prometheus), logs (Loki), dashboards and alerts (Grafana), all local.
-This page grows with each task; for now it covers what the app itself exposes (12.1).
+This page grows with each task.
+
+```
+make monitoring    # Prometheus http://localhost:9090 and the Pushgateway http://localhost:9091
+make prom-check    # validate deploy/prometheus/prometheus.yml (also a CI stage)
+make prom-reload   # re-read the config without a restart
+```
 
 ## App metrics: `/metrics` (12.1)
 
@@ -70,5 +76,50 @@ is a `POST`, which replaces only the metrics sent: a failed run sends duration a
 alert like "no successful generation for a day" needs. A failed push is a warning in the log;
 it never fails the generation or the deploy.
 
-The Pushgateway service and the Jenkins side (`-pushgateway` in the Generate stage) come
-with Prometheus in 12.2.
+In Jenkins the Generate stage runs it with `-pushgateway http://pushgateway:9091` and
+`--network host` (the dind container's network, which resolves compose service names), so
+every main build updates these values.
+
+## Prometheus (12.2)
+
+The `prometheus` service (profile `monitoring`) reads its configuration from
+[deploy/prometheus/prometheus.yml](../deploy/prometheus/prometheus.yml), mounted read-only,
+scrapes every 15 s and keeps 15 days or 2 GB in the `prometheus-data` volume, whichever
+limit comes first. Targets: http://localhost:9090/targets.
+
+| Job | Target | What it gives |
+|---|---|---|
+| `prometheus` | `localhost:9090` | Prometheus itself: series count, scrape durations, TSDB size |
+| `app` | `app:2112` | the app's metrics above |
+| `pushgateway` | `pushgateway:9091` | `gamehungry_generate_*` from Jenkins builds; `honor_labels` keeps their `job` label |
+| `jenkins` | `jenkins:8080/prometheus/` | builds (result, duration per job), queue, executors, JVM; from the `prometheus` plugin |
+| `openbao` | `openbao:8200/v1/sys/metrics?format=prometheus` | requests, tokens, leases, audit health, and `vault_core_unsealed` |
+| cAdvisor | | container CPU, memory, network: added with its service in 12.3 |
+
+**Networks.** Prometheus is on `default` (Jenkins, OpenBao, Pushgateway) and on `admin`,
+the only way to the app since 11.11. `deploy/compose_test.go` allows exactly Floci and
+Prometheus next to the app there: Prometheus is our infrastructure, not pull request code.
+CI build containers still can't reach the app; they can reach the Pushgateway, which is
+how Generate pushes.
+
+**No credentials on the scrapes**, on purpose, each with its reason:
+
+- Jenkins' `/prometheus/` endpoint is unauthenticated (the plugin's default). It shows job
+  names and build results, which are on GitHub anyway; Jenkins is only on `127.0.0.1` and
+  the compose network.
+- OpenBao's listener has `telemetry { unauthenticated_metrics_access = true }`. Metrics are
+  counts and timings, never secret values. A token for Prometheus would need its own policy
+  and renewal. OpenBao answers even when sealed, with `vault_core_unsealed 0`, which is
+  better than a dead target: an alert can say exactly what to do (12.7).
+
+A change to `deploy/openbao/config.hcl` needs an OpenBao restart, which seals it:
+`docker restart gamehungry-openbao-1 && make unseal`.
+
+**Pushgateway.** It keeps pushed metrics in `/pushgateway/metrics.db` (volume
+`pushgateway-data`, written every minute), so a restart doesn't forget when the site was
+last generated successfully.
+
+**Hardening, like the other services.** Both images are pinned by digest and run as `nobody`,
+with a read-only root filesystem, all capabilities dropped and `no-new-privileges`. Their
+UIs are only on `127.0.0.1`. The Prometheus UI and API have no login: anyone on this machine
+can query them, which is fine for a local stack.

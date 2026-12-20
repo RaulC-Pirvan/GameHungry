@@ -74,15 +74,17 @@ func TestPortsLoopbackOnly(t *testing.T) {
 	}
 }
 
-// TestAdminIsolatedFromCI: the app (preview + admin) shares a network only with Floci, never
-// with Jenkins, docker:dind or anything else, since CI build containers run pull request code.
+// TestAdminIsolatedFromCI: the app (preview + admin) shares a network only with Floci (media)
+// and Prometheus (metrics), never with Jenkins, docker:dind or anything else, since CI build
+// containers run pull request code.
 func TestAdminIsolatedFromCI(t *testing.T) {
 	c := loadCompose(t)
 	if got := networks(c.Services["app"].Networks); !slices.Equal(got, []string{"admin"}) {
 		t.Errorf("app networks = %v, want [admin]", got)
 	}
 	for name, svc := range c.Services {
-		if name != "app" && name != "floci" && slices.Contains(networks(svc.Networks), "admin") {
+		allowed := name == "app" || name == "floci" || name == "prometheus"
+		if !allowed && slices.Contains(networks(svc.Networks), "admin") {
 			t.Errorf("%s is on the admin network", name)
 		}
 	}

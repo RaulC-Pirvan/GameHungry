@@ -31,5 +31,8 @@ timestamper
 ansicolor
 ws-cleanup
 
+# Metrics for Prometheus on /prometheus/: builds, durations, queue, executors, JVM (12.2)
+prometheus
+
 # Security: who can do what (configured in JCasC)
 matrix-auth

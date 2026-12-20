@@ -5,10 +5,12 @@ This page grows with each task.
 
 ```
 make grafana-password  # once: Grafana's admin password (hidden prompt)
+make alert-webhook     # once: Discord webhook for alerts, from OpenBao (needs BAO_TOKEN)
 make monitoring    # Prometheus :9090, Pushgateway :9091, cAdvisor :8089, Loki :3100, Alloy :12345, Grafana :3000
 make prom-check    # validate deploy/prometheus/prometheus.yml (also a CI stage)
 make log-check     # validate the Loki and Alloy configs (also a CI stage)
 make grafana-export uid=<uid> out=deploy/grafana/dashboards/<Folder>/<name>.json  # UI -> repo
+make alert-test    # a test notification through the Discord contact point
 make prom-reload   # re-read the config without a restart
 ```
 
@@ -267,7 +269,8 @@ deploy/grafana/                     -> /etc/grafana/repo (read-only, one mount)
   provisioning/                     GF_PATHS_PROVISIONING points here
     datasources/datasources.yaml    Prometheus (uid prometheus, default) and Loki (uid loki)
     dashboards/dashboards.yaml      the provider: where dashboard files are, and the rules
-    alerting/alerting.yaml          empty for now (12.7)
+    alerting/rules.yaml             alert rules (12.7)
+    alerting/contact-points.yaml    Discord contact point, message template, notification policy
     plugins/plugins.yaml            empty: no app plugins
   dashboards/
     GameHungry/*.json               one Grafana folder per directory
@@ -278,8 +281,8 @@ created with: when git deletes a directory (checking out a branch that doesn't h
 recreates it, the container keeps showing the deleted one, empty. That happened with a
 separate mount for `dashboards/`. After checking out a branch older than `deploy/grafana`
 itself, recreate Grafana: `docker compose -f deploy/docker-compose.yml --profile monitoring
-up -d --force-recreate grafana`. The empty `alerting.yaml` and `plugins.yaml` exist because
-Grafana logs an error at every start for a missing provisioning directory.
+up -d --force-recreate grafana`. The empty `plugins.yaml` exists because Grafana logs an error
+at every start for a missing provisioning directory.
 
 **Datasources.** Each has a fixed `uid`, which is what dashboards refer to, so a uid never
 changes once used. `editable: false` makes them read-only in the UI (deleting one through
@@ -350,3 +353,59 @@ PR jobs disappear from the metrics once their branch is merged and deleted.
 
 Every query of every panel was run through Grafana's `/api/ds/query` against the live stack
 before committing; `deploy/grafana_test.go` keeps their datasource references valid.
+
+## Alerts (12.7)
+
+Grafana evaluates the rules in
+[deploy/grafana/provisioning/alerting/rules.yaml](../deploy/grafana/provisioning/alerting/rules.yaml)
+every minute against Prometheus and posts to Discord, in the channel Jenkins already uses
+for main builds (task 10.7). Rules, contact point, message template and policy are all
+provisioned (Alerting → Alert rules in Grafana shows them, read-only).
+
+| Rule | Severity | Fires when | Pending |
+|---|---|---|---|
+| Target down | critical | a Prometheus target doesn't answer (`up == 0`): app, Jenkins, OpenBao, Loki... | 2m |
+| Container gone | critical | a compose service ran in the last hour and has no running container now | 1m |
+| Container restarting | warning | the same container started at least twice in 15 minutes (a crash loop under `restart: unless-stopped`) | 0 |
+| Container unhealthy | warning | its compose healthcheck has failed for 3 minutes (cAdvisor `container_health_state == 0`) | 3m |
+| Main build failed | critical | the last build of `main` is FAILURE or UNSTABLE: the site wasn't published | 0 |
+| Build failed | warning | the same for another branch or PR (jobs of deleted branches are ignored) | 0 |
+| OpenBao sealed | critical | `vault_core_unsealed == 0`: Jenkins can't read its secrets; run `make unseal` | 1m |
+
+**How a rule is written.** Query A returns one series per watched thing, with 1 for bad and
+0 for fine (`up == bool 0`), or a value only when something is wrong (Container gone);
+expression C (a threshold) fires on `> 0`. Each series is its own alert instance, so
+"pushgateway down" and "jenkins down" fire and resolve separately. `noDataState: OK`: no
+data isn't a problem in itself, because a dead source is what Target down is for (no
+Jenkins metrics means Jenkins is down, already alerted once, not five times).
+
+**Notifications.** One policy sends everything to the `discord` contact point, grouped by
+rule: three containers gone make one message. It waits 30 s for more of the same rule,
+updates a group at most every 5 minutes, repeats what is still firing every 12 hours, and
+says when an alert resolves. The template (`gamehungry.title`, `gamehungry.message`) gives a
+title like "🔴 1 firing: Target down" and one line per alert with its summary and what to do.
+
+**Timings, measured.** Stopping the Pushgateway: Target down arrived after ~5 min (2 min of
+pending, evaluation every minute, 30 s group wait); Container gone also after ~5 min,
+because cAdvisor keeps reporting a stopped container for a few minutes. Both resolved
+messages came ~4 min after starting it again.
+
+**Limits.**
+- Container gone resolves by itself an hour after the container stopped, even if it stays
+  stopped: the query only looks back one hour. Target down keeps firing for services that
+  Prometheus scrapes.
+- Grafana itself, Prometheus and cAdvisor are the alerting path: if they are down, nothing
+  alerts. Stopping the whole stack (`make down`) is silent, on purpose.
+- The build counters reset when Jenkins restarts, but the last result per job doesn't: a red
+  main stays red until a build passes.
+
+**The webhook.** The contact point reads its URL with `$__file{/run/secrets/discord_webhook}`,
+a compose secret written by `make alert-webhook` from OpenBao's `secret/jenkins/discord`
+(the URL is never printed or put in Git). Grafana refuses to start with an empty one, so
+`make monitoring` checks the file first. Changing it needs a new container (`make
+alert-webhook` does `--force-recreate`): a secret is a single-file bind mount.
+
+`make alert-test` sends a test notification through the contact point with Grafana's stored
+webhook and our template. `deploy/grafana_test.go` checks that every rule has a unique uid,
+queries provisioned datasources, has a condition naming one of its queries, a severity and
+a summary, and that the policy sends to an existing contact point.

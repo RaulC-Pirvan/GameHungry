@@ -1,0 +1,208 @@
+# Alert rules (12.7), evaluated by Grafana every minute against Prometheus. Each query returns
+# one series per thing watched with 1 (bad) or 0 (fine), or a value only when something is
+# wrong; the condition C fires on > 0. Notifications: contact-points.yaml.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: containers
+    folder: GameHungry
+    interval: 1m
+    rules:
+      - uid: gh-target-down
+        title: Target down
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: "up == bool 0" }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} doesn't answer Prometheus ({{ $labels.instance }})"
+          description: "Its container is stopped, crashed or hung. Check: docker compose -f deploy/docker-compose.yml ps"
+
+      - uid: gh-container-gone
+        title: Container gone
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Compose services seen in the last hour that have no running container now.
+              expr: >-
+                max by (container_label_com_docker_compose_service) (max_over_time(container_memory_working_set_bytes{name!="", container_label_com_docker_compose_service!=""}[1h]))
+                unless on (container_label_com_docker_compose_service)
+                max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name!=""})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "Container of service {{ $labels.container_label_com_docker_compose_service }} is gone"
+          description: "It ran in the last hour and isn't running now (stopped or crashed). This alert resolves by itself an hour later even if it stays stopped."
+
+      - uid: gh-container-restarting
+        title: Container restarting
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Same container (same cgroup id), new start time: restart: unless-stopped at work.
+              expr: 'max by (name, container_label_com_docker_compose_service) (changes(container_start_time_seconds{name!=""}[15m]))'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [1] } }]
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.name }} restarted {{ $values.A }} times in 15 minutes"
+          description: "It keeps crashing. Its logs: Grafana, Logs dashboard, service {{ $labels.container_label_com_docker_compose_service }}."
+
+      - uid: gh-container-unhealthy
+        title: Container unhealthy
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # cAdvisor: 1 healthy, 0 starting or unhealthy, -1 no healthcheck.
+              expr: 'max by (name, container_label_com_docker_compose_service) (container_health_state{name!=""} == bool 0)'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        for: 3m   # longer than any start_period: "starting" doesn't count
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.name }} fails its healthcheck"
+          description: "Running, but its compose healthcheck has failed for 3 minutes. The last checks: State.Health in docker inspect {{ $labels.name }}"
+
+  - orgId: 1
+    name: ci
+    folder: GameHungry
+    interval: 1m
+    rules:
+      - uid: gh-main-build-failed
+        title: Main build failed
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Result of the last build: 0 success, 1 unstable, 2 failure, 3 not built, 4 aborted.
+              expr: >-
+                max by (jenkins_job) ((default_jenkins_builds_last_build_result_ordinal{jenkins_job="gamehungry/main"} == bool 1)
+                + (default_jenkins_builds_last_build_result_ordinal{jenkins_job="gamehungry/main"} == bool 2))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        for: 0s
+        noDataState: OK   # Jenkins down is Target down's job
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "The last build of main failed: the site was not published"
+          description: "Firing until a build of main succeeds. http://localhost:8090/job/gamehungry/job/main/lastBuild/console"
+
+      - uid: gh-build-failed
+        title: Build failed
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Other branches and PRs; buildable="false" are jobs of deleted (merged) branches.
+              expr: >-
+                max by (jenkins_job) ((default_jenkins_builds_last_build_result_ordinal{jenkins_job!="gamehungry/main", buildable="true"} == bool 1)
+                + (default_jenkins_builds_last_build_result_ordinal{jenkins_job!="gamehungry/main", buildable="true"} == bool 2))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "The last build of {{ $labels.jenkins_job }} failed"
+          description: "Firing until its next build succeeds or the branch is deleted."
+
+  - orgId: 1
+    name: secrets
+    folder: GameHungry
+    interval: 1m
+    rules:
+      - uid: gh-openbao-sealed
+        title: OpenBao sealed
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: "vault_core_unsealed == bool 0" }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        for: 1m
+        noDataState: OK   # OpenBao down is Target down's job
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "OpenBao is sealed: Jenkins can't read its secrets"
+          description: "It seals at every restart. Run: make unseal"

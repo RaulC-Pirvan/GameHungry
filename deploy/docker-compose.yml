@@ -451,6 +451,7 @@ services:
       - grafana-data:/var/lib/grafana   # its SQLite DB: users, preferences, edits
     secrets:
       - grafana_admin_password
+      - discord_webhook          # alert notifications (12.7)
     # The password file is yours with mode 0640: your group lets Grafana's user read it.
     group_add:
       - "${GID:-1000}"
@@ -478,6 +479,9 @@ secrets:
   # Grafana's admin password, written by "make grafana-password", git-ignored.
   grafana_admin_password:
     file: ./secrets/grafana-admin-password
+  # Discord webhook for Grafana's alerts, copied from OpenBao by "make alert-webhook", git-ignored.
+  discord_webhook:
+    file: ./secrets/discord-webhook
   # Written by "make jenkins-approle", git-ignored.
   casc_vault:
     file: ./jenkins/secrets/casc-vault.properties
